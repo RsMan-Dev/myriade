@@ -288,7 +288,14 @@ mod tests {
             return;
         }
         let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
-        h.fill_water(110);
+        for x in -7..8 {
+            for z in -7..8 {
+                h.set_block(x, 1, z, "minecraft:stone");
+                for y in 100..=110 {
+                    h.set_block(x, y, z, "minecraft:water");
+                }
+            }
+        }
         h.tick();
         let table = h.world.resource::<crate::cow::SpeciesTable>().0.clone();
         let sp = *table.iter().find(|s| s.name == "minecraft:cod").unwrap();
@@ -301,6 +308,7 @@ mod tests {
         for _ in 0..10 {
             h.tick();
             trace.push(h.world.get::<Pos>(e).unwrap().0.y);
+            assert!(h.world.get::<crate::locomotion::SwimMode>(e).is_some(), "in the water mode from tick 1, trace y {trace:?}");
         }
         for (n, y) in trace.iter().enumerate() {
             let want = y0 + 0.005 * (n as f64 + 1.0);

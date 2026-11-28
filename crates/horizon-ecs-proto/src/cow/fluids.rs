@@ -51,10 +51,15 @@ pub struct FluidNew;
 
 /// `Entity.tick` measures the fluid before the first move, so an entity born in water (a cow summoned, a projectile, a falling block)
 /// is `InFluid` from tick 1 and not one tick late (`reindex` runs after the move). Runs once per new box, before `fluid_update`.
-pub(crate) fn born_in_fluid(level: Res<Level>, q: Query<(Entity, &Bounds), (Added<Bounds>, Without<InFluid>)>, mut commands: Commands) {
-    for (e, b) in &q {
+pub(crate) fn born_in_fluid(level: Res<Level>, q: Query<(Entity, &Bounds, Option<&crate::locomotion::Modes>), (Added<Bounds>, Without<InFluid>)>, mut commands: Commands) {
+    for (e, b, modes) in &q {
         if level.mw.0.contains_any_liquid(b.0) {
             commands.entity(e).insert((InFluid, FluidNew));
+            // The mode of the fluid it is born in, before the control of this tick (`fluid_changed`, as the fluid's own entry does).
+            if let Some(m) = modes {
+                let f = level.mw.0.fluids(b.0, b.0.min_position().y);
+                crate::locomotion::fluid_changed(&mut commands, e, m, f.in_water, f.in_lava);
+            }
         }
     }
 }
