@@ -26,7 +26,25 @@ pub fn finalize_in(w: &mut World, mw: &MobWorld<'_>, e: Entity, reason: SpawnRea
         let c = ctx(w);
         run(w, e, d, When::Before, &mut group, &c, random);
     }
+    // `finalizeSpawn` draws the variant of a table species by the biome of its place, the group's value first (`Fox`, `Rabbit`).
+    let table = crate::behaviours::variant::table_of(w, e).filter(|t| matches!(t.pick, crate::rules::variant::Pick::Rows));
+    if let (Some(_), Some(p)) = (table, w.get::<Pos>(e).map(|p| p.0)) {
+        let shared = match &group {
+            Some(Group::Ageable { variant, .. } | Group::Shaped { variant, .. }) => *variant,
+            _ => None,
+        };
+        crate::behaviours::variant::with_place(w, mw, [p.x, p.y, p.z], |w, place| {
+            crate::behaviours::variant::draw_at_spawn(w, e, shared, place, random);
+        });
+    }
     let mut out = crate::spawn_finalize::finalize(w, e, class, group, reason, special, random);
+    // The group keeps the variant of its first member: a geared class (`Fox`) leaves it unset in `finalize`.
+    if let (Some(_), Some(v)) = (table, w.get::<crate::behaviours::variant::Variant>(e).copied()) {
+        match &mut out.group {
+            Some(Group::Ageable { variant, .. } | Group::Shaped { variant, .. }) if variant.is_none() => *variant = Some(v.0),
+            _ => {}
+        }
+    }
     if let Some(d) = draws {
         let c = ctx(w);
         run(w, e, d, When::After, &mut out.group, &c, random);
@@ -64,4 +82,70 @@ pub fn born_finalized_with(w: &mut World, mw: &MobWorld<'_>, sp: &Species, at: [
     }
     crate::bridge::host_events_more::said_spawned(w, e, reason == SpawnReason::Natural, reason);
     Some(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::finalize_in;
+    use crate::behaviours::variant::{SNOW, Variant};
+    use crate::cow::herd::Herd;
+    use crate::cow::{species_table, Level, Species};
+    use crate::spawning::{born, Kind};
+    use crate::spawn_reason::SpawnReason;
+    use bevy_ecs::prelude::*;
+    use horizon_core::random::LegacyRandom;
+
+    fn have() -> bool {
+        crate::species::inscribe_every_module();
+        std::env::var_os("HORIZON_TEST_RESOURCES").is_some()
+    }
+
+    /// The chunks at x < 0 are snowy plains, the others taiga (`spawning::split_biomes` with these two biomes).
+    fn split_snow_taiga(h: &mut Herd) {
+        let level = *h.world.resource::<Level>();
+        let biomes = &level.mw.0.biomes;
+        let (snow, taiga) = (biomes.index["minecraft:snowy_plains"], biomes.index["minecraft:taiga"]);
+        // SAFETY: the level was just built and no system runs: as in `split_biomes`.
+        let blocks = unsafe { &mut *level.blocks.0 };
+        let keys: Vec<(i32, i32)> = (&blocks.chunks).into_iter().map(|(&k, _)| k).collect();
+        for (cx, cz) in keys {
+            let c = std::sync::Arc::make_mut(blocks.chunks.get_mut(&(cx, cz)).unwrap());
+            let biome = if cx < 0 { snow } else { taiga };
+            for qx in 0..4 {
+                for qz in 0..4 {
+                    for qy in 0..96 {
+                        c.set_biome_cell(cx * 4 + qx, qy, cz * 4 + qz, biome);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A fox born at `at` and finalized alone or with the `group` of the pack; its variant.
+    fn fox_at(h: &mut Herd, fox: &Species, at: [f64; 3], seed: u64, group: Option<crate::spawn_finalize::Group>) -> (Entity, Option<crate::spawn_finalize::Group>, Option<Variant>) {
+        let mw = h.world.resource::<Level>().mw.0;
+        let special = myriade_engine_lib::mobs::spawning::LocalDifficulty::at(mw.world, at).special();
+        let e = born(&mut h.world, fox, at, seed, f64::MAX);
+        let out = finalize_in(&mut h.world, mw, e, SpawnReason::Natural, special, group, &mut LegacyRandom::new(seed as i64));
+        let v = h.world.get::<Variant>(e).copied();
+        (e, out.group, v)
+    }
+
+    #[test]
+    fn a_fox_takes_the_variant_of_its_biome_and_its_group_keeps_the_first() {
+        if !have() {
+            return;
+        }
+        let mut h = Herd::with_spawn_world_kind_awake(48, true, Kind::Plains);
+        split_snow_taiga(&mut h);
+        let fox = *species_table().0.iter().find(|s| s.name == "minecraft:fox").expect("a fox");
+        let (_, _, taiga) = fox_at(&mut h, &fox, [20.5, 1.0, 0.5], 1, None);
+        assert_eq!(taiga, Some(Variant(0)), "red in taiga");
+        let (_, _, snow) = fox_at(&mut h, &fox, [-20.5, 1.0, 0.5], 2, None);
+        assert_eq!(snow, Some(Variant(SNOW)), "snow in snowy plains");
+        let (_, group, first) = fox_at(&mut h, &fox, [-20.5, 1.0, 0.5], 3, None);
+        let (_, _, second) = fox_at(&mut h, &fox, [20.5, 1.0, 0.5], 4, group);
+        assert_eq!(first, Some(Variant(SNOW)));
+        assert_eq!(second, Some(Variant(SNOW)), "the group's variant, not the taiga's");
+    }
 }
