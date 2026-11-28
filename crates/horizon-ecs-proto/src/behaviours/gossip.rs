@@ -4,6 +4,7 @@
 use crate::brain::*;
 use bevy_ecs::prelude::*;
 use crate::cow::now_of;
+use crate::player_uuids::{id_of, wait, Slot};
 use std::collections::BTreeMap;
 
 pub use crate::rules::gossip::{DAY, HEARD_WAIT, Kind, PER_EVENT, PER_TRADE};
@@ -16,6 +17,8 @@ pub static GOSSIP_DAY: MemKey = MemKey::new("horizon:gossip_day", Shape::Unit);
 #[component(storage = "SparseSet")]
 pub struct Gossips {
     map: BTreeMap<u32, [i32; 5]>,
+    /// Les ragots des joueurs absents, par uuid : `adopt` les rend à leur joueur quand il rejoint (`Slot::Gossip`).
+    offline: Vec<(u128, Kind, i32)>,
     since: u64,
 }
 /// Le temps de la dernière rencontre qui a donné un commérage (`last_gossip_time`).
@@ -26,6 +29,25 @@ pub struct Heard(pub u64);
 impl Gossips {
     pub fn players(&self) -> impl Iterator<Item = u32> + '_ {
         self.map.keys().copied()
+    }
+    /// Chaque ragot connu, un par (joueur, type) non nul.
+    pub fn entries(&self) -> impl Iterator<Item = (u32, Kind, i32)> + '_ {
+        self.map.iter().flat_map(|(p, e)| Kind::ALL.into_iter().filter(|k| e[*k as usize] != 0).map(move |k| (*p, k, e[k as usize])))
+    }
+    /// Les ragots des joueurs absents, par uuid.
+    pub fn absent(&self) -> &[(u128, Kind, i32)] {
+        &self.offline
+    }
+    fn is_empty(&self) -> bool {
+        self.map.is_empty() && self.offline.is_empty()
+    }
+    /// Le joueur `id`, d'uuid `uuid`, vient de rejoindre : ses ragots hors ligne entrent dans `map`.
+    pub fn adopt(&mut self, id: u32, uuid: u128) {
+        let (mine, rest): (Vec<_>, Vec<_>) = self.offline.drain(..).partition(|(u, _, _)| *u == uuid);
+        self.offline = rest;
+        for (_, kind, value) in mine {
+            self.map.entry(id).or_insert([0; 5])[kind as usize] = value;
+        }
     }
     pub fn get(&self, player: u32, kind: Kind) -> i32 {
         self.map.get(&player).map_or(0, |e| e[kind as usize])
@@ -51,15 +73,15 @@ impl Gossips {
             }
             e.iter().any(|x| *x != 0)
         });
+        for (_, k, v) in self.offline.iter_mut() {
+            *v = decayed_value(*v, *k);
+        }
+        self.offline.retain(|(_, _, v)| *v != 0);
     }
     /// `selectGossipsForTransfer` : jusqu'à 10 tirages pondérés par la grandeur, un doublon compté une fois. `draw(n)` rend
     /// un entier dans `0..n`.
     fn pick(&self, draw: &mut dyn FnMut(i32) -> i32) -> Vec<(u32, Kind, i32)> {
-        let entries: Vec<(u32, Kind, i32)> = self
-            .map
-            .iter()
-            .flat_map(|(p, e)| Kind::ALL.into_iter().filter(|k| e[*k as usize] != 0).map(move |k| (*p, k, e[k as usize])))
-            .collect();
+        let entries: Vec<(u32, Kind, i32)> = self.entries().collect();
         let values: Vec<(Kind, i32)> = entries.iter().map(|(_, k, v)| (*k, *v)).collect();
         transfer_picks(&values, draw).into_iter().map(|i| entries[i]).collect()
     }
@@ -79,12 +101,12 @@ fn plan_day(w: &mut World, e: Entity, now: u64) {
 pub fn add(w: &mut World, e: Entity, player: u32, kind: Kind, amount: i32) {
     let now = now_of(w, e);
     if w.get::<Gossips>(e).is_none() {
-        w.entity_mut(e).insert(Gossips { map: BTreeMap::new(), since: now });
+        w.entity_mut(e).insert(Gossips { since: now, ..Default::default() });
     }
     let empty = {
         let mut g = w.get_mut::<Gossips>(e).unwrap();
         g.add(player, kind, amount);
-        g.map.is_empty()
+        g.is_empty()
     };
     if empty {
         w.entity_mut(e).remove::<Gossips>();
@@ -141,7 +163,7 @@ pub fn meet(w: &mut World, a: Entity, b: Entity) -> bool {
     for (player, kind, value) in picked {
         if let Some(decayed) = transferred_value(value, kind) {
             if w.get::<Gossips>(a).is_none() {
-                w.entity_mut(a).insert(Gossips { map: BTreeMap::new(), since: now });
+                w.entity_mut(a).insert(Gossips { since: now, ..Default::default() });
             }
             let mut g = w.get_mut::<Gossips>(a).unwrap();
             let slot = &mut g.map.entry(player).or_insert([0; 5])[kind as usize];
@@ -168,13 +190,36 @@ fn decay(w: &mut World, e: Entity, _: &Ctx) {
             g.decay();
             g.since = now;
         }
-        g.map.is_empty()
+        g.is_empty()
     };
     if empty {
         w.entity_mut(e).remove::<Gossips>();
     } else {
         plan_day(w, e, now);
     }
+}
+
+/// Les ragots d'une sauvegarde `(uuid, type, valeur)` : chacun va à son joueur s'il est connu, sinon il attend hors ligne
+/// (`Slot::Gossip`). Le composant prend la date du chargement, comme `add`.
+pub fn load(w: &mut World, e: Entity, saved: Vec<(u128, Kind, i32)>) {
+    if saved.is_empty() {
+        return;
+    }
+    let now = now_of(w, e);
+    let mut g = Gossips { since: now, ..Default::default() };
+    for (uuid, kind, value) in saved {
+        match id_of(w, uuid) {
+            Some(id) => g.map.entry(id).or_insert([0; 5])[kind as usize] = value,
+            None => {
+                if !g.offline.iter().any(|(u, _, _)| *u == uuid) {
+                    wait(w, uuid, e, Slot::Gossip);
+                }
+                g.offline.push((uuid, kind, value));
+            }
+        }
+    }
+    w.entity_mut(e).insert(g);
+    plan_day(w, e, now);
 }
 
 pub static DECAY: Behaviour = Behaviour {

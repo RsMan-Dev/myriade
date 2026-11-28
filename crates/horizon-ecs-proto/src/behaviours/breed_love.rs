@@ -101,6 +101,8 @@ pub fn birth(w: &mut World, e: Entity, items: &Items) -> Option<Entity> {
         w.entity_mut(p).insert(Resting(now + REST));
     }
     inherit_type(w, baby, e, m.partner);
+    // `Villager.getBreedOffspring`: `setVillagerDataFinalized(true)`.
+    w.entity_mut(baby).insert(crate::bridge::sync_a::VillagerFinalized);
     // The child's brain equips its behaviours (`spawn_like` leaves that to the caller, as `breed::give_birth` does).
     crate::brain::start(w, baby);
     // Entity event 12 on the child (hearts).

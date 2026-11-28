@@ -1,10 +1,13 @@
 //! The villager's memories in `Brain.memories` (`Villager.readAdditionalSaveData` through the brain): the golem seen recently, the last
 //! sleep (`LastSlept`) and the potential job site. Each memory is `{value}` and, while it expires, its `ttl` (ticks left). An absent
 //! memory writes nothing; a memory read back is set with its ttl.
+use crate::behaviours::gossip::{self, Gossips, Kind};
 use crate::behaviours::golem_recent::GOLEM_RECENT;
 use crate::behaviours::summon_defender::LastSlept;
 use crate::brain::{self, MemValue};
+use crate::bridge::uuids::{from_words, to_words};
 use crate::nbt::Field;
+use crate::player_uuids::uuid_of;
 use crate::species::villager::{HOME, JOB_SITE, MEETING_POINT, POTENTIAL_JOB_SITE};
 use bevy_ecs::prelude::*;
 use horizon_core::nbt::{Compound, Tag};
@@ -25,15 +28,46 @@ fn is_villager(w: &World, e: Entity) -> bool {
     w.get::<crate::cow::TypeName>(e).is_some_and(|n| n.0 == "minecraft:villager")
 }
 
-/// The gossips are kept per player id, not as the entries of the save (`{Target, Type, Value}`): the list is always written empty.
+/// The gossip types in the save's names, in `Kind::ALL` order.
+const GOSSIP_TYPES: [&str; 5] = ["major_negative", "minor_negative", "minor_positive", "major_positive", "trading"];
+
+/// One entry per (player, type) with a value, the players by uuid; a player without a uuid is skipped, an absent player's gossips are
+/// written as they were kept.
 fn write_gossips(w: &World, e: Entity, c: &mut Compound) {
-    if is_villager(w, e) {
-        c.insert("Gossips".into(), Tag::List(Vec::new()));
+    if !is_villager(w, e) {
+        return;
     }
+    let mut list = Vec::new();
+    if let Some(g) = w.get::<Gossips>(e) {
+        list.extend(g.entries().filter_map(|(id, k, v)| Some(gossip_entry(uuid_of(w, id)?, k, v))));
+        list.extend(g.absent().iter().map(|&(u, k, v)| gossip_entry(u, k, v)));
+    }
+    c.insert("Gossips".into(), Tag::List(list));
 }
 
-fn read_gossips(_: &mut World, _: Entity, t: &Tag) -> bool {
-    matches!(t, Tag::List(_))
+fn gossip_entry(uuid: u128, kind: Kind, value: i32) -> Tag {
+    Tag::compound([
+        ("Target", Tag::IntArray(to_words(uuid).to_vec())),
+        ("Type", Tag::String(GOSSIP_TYPES[kind as usize].into())),
+        ("Value", Tag::Int(value)),
+    ])
+}
+
+/// An entry with a known type, a `Target` of four ints and a value is kept; the others are ignored.
+fn read_gossips(w: &mut World, e: Entity, t: &Tag) -> bool {
+    let Tag::List(list) = t else { return false };
+    let saved: Vec<(u128, Kind, i32)> = list.iter().filter_map(read_gossip).collect();
+    gossip::load(w, e, saved);
+    true
+}
+
+fn read_gossip(t: &Tag) -> Option<(u128, Kind, i32)> {
+    let Some(Tag::IntArray(words)) = t.get("Target") else { return None };
+    let [a, b, c, d] = words.as_slice() else { return None };
+    let Some(Tag::String(name)) = t.get("Type") else { return None };
+    let kind = Kind::ALL.into_iter().find(|k| name.0.iter().copied().eq(GOSSIP_TYPES[*k as usize].encode_utf16()))?;
+    let Some(Tag::Int(value)) = t.get("Value") else { return None };
+    (*value != 0).then(|| (from_words([*a, *b, *c, *d]), kind, *value))
 }
 
 /// The time of the last gossip decay (`Gossips.since`, which is kept only while the villager has gossips): the game time when written.

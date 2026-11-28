@@ -30,6 +30,8 @@ pub enum Slot {
     Anger,
     /// One of the `Trust` slots of a fox: the holder is added to the first free one.
     Trust,
+    /// The gossips of an absent player, kept by uuid until the player joins.
+    Gossip,
 }
 
 /// The players by id and by uuid, and the waiting entities by uuid. A uuid is held as one `u128`.
@@ -125,6 +127,15 @@ fn pose(w: &mut World, e: Entity, who: Who, slot: Slot) -> bool {
         Slot::Trust => {
             if let Some(mut t) = w.get_mut::<crate::behaviours::trust::Trust>(e) {
                 t.add(who);
+            }
+        }
+        Slot::Gossip => {
+            if let Who::Player(id) = who {
+                if let Some(uuid) = uuid_of(w, id) {
+                    if let Some(mut g) = w.get_mut::<crate::behaviours::gossip::Gossips>(e) {
+                        g.adopt(id, uuid);
+                    }
+                }
             }
         }
         Slot::Item => {}
