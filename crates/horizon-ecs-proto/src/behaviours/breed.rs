@@ -121,9 +121,13 @@ fn systems(s: &mut Schedule, slot: GoalSlot) {
 }
 /// `Animal.setInLove` by feeding: refused for a baby, a resting or a loving animal. Wakes the goal, and the loving
 /// animals around (their partner just appeared).
+/// Still resting: the `Resting` timer (set at birth for a villager, the parents' age in vanilla) has not run out.
+pub fn is_resting(w: &World, e: Entity) -> bool {
+    w.get::<Resting>(e).is_some_and(|r| r.0 > crate::cow::now_of(w, e))
+}
 pub fn feed(world: &mut World, e: Entity) -> bool {
     let now = crate::cow::now_of(world, e);
-    if world.get::<Resting>(e).is_some_and(|r| r.0 > now)
+    if is_resting(world, e)
         || world.get::<Love>(e).is_some_and(|l| l.0 > now)
         || crate::behaviours::turtle_state::has_egg(world, e)
         || world.get::<crate::age_lock::AgeLocked>(e).is_some()

@@ -147,13 +147,19 @@ fn lock_gaze(w: &mut World, a: Entity, b: Entity) {
 fn can_make(w: &mut World, e: Entity, _: &Ctx) -> bool {
     partner_of(w, e).is_some()
 }
+/// Only the villager whose brain holds the behaviour carries the birth (`Mating`); when both chose each other, the first one keeps it.
 fn make_start(w: &mut World, e: Entity, _: &Ctx) {
-    if let Some(p) = partner_of(w, e) {
+    if let Some(p) = partner_of(w, e).filter(|p| w.get::<Mating>(*p).is_none()) {
         start(w, e, p);
     }
 }
 fn make_tick(w: &mut World, e: Entity, _: &Ctx) -> bool {
-    let (Some(p), Some(m)) = (partner_of(w, e), w.get::<Mating>(e).copied()) else { return false };
+    let Some(p) = partner_of(w, e) else { return false };
+    let Some(m) = w.get::<Mating>(e).copied() else {
+        // Not the holder: it looks and walks while the holder's union lasts, then stops.
+        lock_gaze(w, e, p);
+        return w.get::<Mating>(p).is_some();
+    };
     let now = now_of(w, e);
     if now > m.birth || !(crate::brain::behaviours::work_breed::ready(w, e) && crate::brain::behaviours::work_breed::ready(w, p)) {
         return false;

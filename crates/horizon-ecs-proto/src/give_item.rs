@@ -54,11 +54,14 @@ pub struct Curing {
     pub starter: Option<u128>,
 }
 pub static GIVE: Rule = Rule { name: "give_item", equip, attrs: no_attrs, interact };
-/// A cure makes its entity a zombie villager: `ZombieVillagerData` is set at creation, as the vanilla constructor gives it (plains, no profession, level 1).
+/// A cure makes its entity a zombie villager: `ZombieVillagerData` is set at creation, as the vanilla constructor gives it (plains, and a
+/// profession drawn among the registry's, `none` included: `initializeZombieVillagerData`, level 1). A read `VillagerData` replaces it.
 fn equip(w: &mut World, e: Entity, p: &'static (dyn std::any::Any + Sync)) {
-    if params::<GiveParams>(p).cure.is_some() && w.get::<crate::bridge::sync_a::ZombieVillagerData>(e).is_none() {
-        w.entity_mut(e).insert(crate::bridge::sync_a::ZombieVillagerData([2, 0, 1]));
+    if params::<GiveParams>(p).cure.is_none() || w.get::<crate::bridge::sync_a::ZombieVillagerData>(e).is_some() {
+        return;
     }
+    let job = w.get_mut::<crate::cow::Rng>(e).map_or(0, |mut r| r.next_int(crate::bridge::sync_a::PROFESSION_IDS.len() as i32));
+    w.entity_mut(e).insert(crate::bridge::sync_a::ZombieVillagerData([2, job, 1]));
 }
 
 fn interact(w: &mut World, e: Entity, p: &'static (dyn std::any::Any + Sync), i: &crate::behaviours::Interaction) -> bool {

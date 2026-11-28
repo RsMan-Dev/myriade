@@ -122,6 +122,9 @@ fn hold(w: &mut World, e: Entity, left: u64) {
 }
 /// `NoAi` lifted (the tick it is removed): a count frozen under it runs on from its time left.
 fn thaw_held(w: &mut World, e: Entity) {
+    if w.get::<NoAi>(e).is_some() {
+        return;
+    }
     let Some(s) = w.get::<Soaking>(e).copied() else { return };
     let Some(h) = w.entity_mut(e).take::<Held>() else { return };
     thaw(w, e, s, h.0);
@@ -135,12 +138,14 @@ fn ticks_left(w: &World, e: Entity, s: Soaking) -> u64 {
 }
 /// `NoAi` lifted: the frozen count runs on from its time left, its deadline armed again.
 fn thaw(w: &mut World, e: Entity, s: Soaking, left: u64) {
-    let at = now_of(w, e) + left;
+    // The lift is read at the tick after it (its clock is one more), so the `left` ticks end one tick earlier.
+    let now = now_of(w, e);
+    let at = (now + left).saturating_sub(1).max(now);
     w.entity_mut(e).insert(Soaking { at, ..s });
     if s.converting {
         w.entity_mut(e).insert(Converting { until: at });
     }
-    crate::cow::after(w, e, left as i32, due);
+    crate::cow::after(w, e, (at - now) as i32, due);
 }
 /// The water events: the eyes going under wake the goal; the eyes or the body leaving the water end the count.
 fn systems(s: &mut Schedule, slot: GoalSlot) {
@@ -230,13 +235,13 @@ pub fn saved(w: &World, e: Entity) -> Option<(i32, i32)> {
     // The eyes went under and the goal has not started the count yet: it counts from the tick they went under (`Flip`), as it will.
     let Some(s) = w.get::<Soaking>(e) else {
         let f = w.get::<Flip>(e)?.0;
-        return Some((now_of(w, e).saturating_sub(f) as i32 + 1, -1));
+        return Some((now_of(w, e).saturating_sub(f) as i32, -1));
     };
     let left = ticks_left(w, e, *s) as i32;
     if s.converting {
         Some((p.soak, (left - 1).max(0)))
     } else {
-        Some(((p.soak - left).max(0), -1))
+        Some(((p.soak - 1 - left).max(0), -1))
     }
 }
 /// `(affliction, conversion)` the tracker saves for a count of trigger `t`: -1 for each when no count runs (`ConversionTracker`). `None` for
@@ -269,13 +274,105 @@ pub fn resume(w: &mut World, e: Entity, converting: bool, left: i32) {
         let at = now + ticks as u64;
         w.entity_mut(e).insert((Soaking { converting: true, at, began: now }, Converting { until: at }));
     } else {
-        ticks = (p.soak - left).max(0);
-        w.entity_mut(e).insert(Soaking { converting: false, at: now + ticks as u64, began: (now + 1).saturating_sub(left.max(0) as u64) });
+        ticks = (p.soak - 1 - left).max(0);
+        w.entity_mut(e).insert(Soaking { converting: false, at: now + ticks as u64, began: now.saturating_sub(left.max(0) as u64) });
     }
-    if w.get::<NoAi>(e).is_some() {
-        hold(w, e, ticks as u64);
-        return;
-    }
-    crate::cow::after(w, e, ticks, due);
+    // Held until the next tick: `NoAi` may be loaded after this key, and then the count waits for its lift.
+    hold(w, e, ticks as u64);
+    w.resource_mut::<Requests>().0.push(Req::Call(e, thaw_held));
     wake_it(w, e);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cow::{Herd, SpeciesTable, spawn_species};
+    use crate::dragon::flight::NoAi;
+    use horizon_core::nbt::Tag;
+
+    fn guard(test: &str) -> bool {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            crate::cow::skip_note(test, "HORIZON_TEST_RESOURCES is not set");
+            return true;
+        }
+        false
+    }
+    /// A zombie in the water (eyes under), its eyes-under event not yet read.
+    fn zombie() -> (Herd, Entity) {
+        let mut h = Herd::with_slab_awake(60, true, false);
+        h.set_daylight(false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:zombie").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 61);
+        h.world.entity_mut(e).insert(FluidState { in_water: true, eye_in_water: true, ..Default::default() });
+        (h, e)
+    }
+    fn run_to(h: &mut Herd, e: Entity, tick: u64) {
+        while now_of(&h.world, e) < tick {
+            h.tick();
+        }
+    }
+    fn converted(h: &Herd, e: Entity) -> bool {
+        h.world.get_entity(e).is_err()
+    }
+    fn in_water_time(h: &Herd, e: Entity) -> Option<i32> {
+        match crate::nbt::get(&h.world, e, "InWaterTime") {
+            Some(Tag::Int(v)) => Some(v),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_count_loaded_under_no_ai_waits_for_the_lift() {
+        if guard("a_count_loaded_under_no_ai_waits_for_the_lift") {
+            return;
+        }
+        let (mut h, e) = zombie();
+        let mut c = crate::nbt::save(&h.world, e).expect("an NBT");
+        c.insert("NoAI".into(), Tag::Byte(1));
+        c.insert("InWaterTime".into(), Tag::Int(600));
+        c.insert("DrownedConversionTime".into(), Tag::Int(100));
+        crate::nbt::load(&mut h.world, e, &c);
+        let t0 = now_of(&h.world, e);
+        run_to(&mut h, e, t0 + 150);
+        assert!(!converted(&h, e), "frozen by NoAi: no conversion");
+        h.world.entity_mut(e).remove::<NoAi>();
+        let lift = now_of(&h.world, e);
+        run_to(&mut h, e, lift + 100);
+        assert!(!converted(&h, e), "the count is 101 ticks from the lift");
+        run_to(&mut h, e, lift + 101);
+        assert!(converted(&h, e), "conversionTime went below 0 at the 101st tick");
+    }
+
+    #[test]
+    fn a_count_frozen_by_no_ai_resumes_on_the_tick_it_is_lifted() {
+        if guard("a_count_frozen_by_no_ai_resumes_on_the_tick_it_is_lifted") {
+            return;
+        }
+        let (mut h, e) = zombie();
+        let t0 = now_of(&h.world, e);
+        h.world.resource_mut::<Events>().eye_entered_water.push(e);
+        run_to(&mut h, e, t0 + 100);
+        h.world.entity_mut(e).insert(NoAi);
+        run_to(&mut h, e, t0 + 200);
+        h.world.entity_mut(e).remove::<NoAi>();
+        run_to(&mut h, e, t0 + 698);
+        assert!(h.world.get::<Soaking>(e).is_some_and(|s| !s.converting), "the count resumes 499 ticks before its end");
+        h.tick();
+        assert!(h.world.get::<Soaking>(e).is_some_and(|s| s.converting), "600th tick is t0 + 699 with the lift at t0 + 200");
+    }
+
+    #[test]
+    fn in_water_time_counts_from_the_first_tick_under() {
+        if guard("in_water_time_counts_from_the_first_tick_under") {
+            return;
+        }
+        let (mut h, e) = zombie();
+        h.world.resource_mut::<Events>().eye_entered_water.push(e);
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            h.tick();
+            seen.push(in_water_time(&h, e));
+        }
+        assert_eq!(seen, [Some(1), Some(2), Some(3)]);
+    }
 }
