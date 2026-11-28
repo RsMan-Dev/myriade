@@ -54,6 +54,15 @@ fn grow_up(w: &mut World, e: Entity) {
     }
     if let Some(n) = conversion::convert(w, e, "minecraft:frog", ConvertKeep::NONE) {
         crate::despawn::keep(w, n);
+        // `Frog.finalizeSpawn` at the conversion: the variant by the biome of the frog's place, as at a spawn.
+        if let Some(p) = w.get::<Pos>(n).map(|p| p.0) {
+            let mw = crate::blocks::world_of(w);
+            let seed = crate::goals::with_rng(w, n, |r| r.next_u32());
+            let mut r = horizon_core::random::LegacyRandom::new(i64::from(seed));
+            crate::behaviours::variant::with_place(w, mw, [p.x, p.y, p.z], |w, place| {
+                crate::behaviours::variant::draw_at_spawn(w, n, None, place, &mut r);
+            });
+        }
     }
 }
 

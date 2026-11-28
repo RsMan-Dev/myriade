@@ -232,16 +232,18 @@ fn due(w: &mut World, e: Entity) {
 /// `(InWaterTime, DrownedConversionTime)` of the count in progress, as the tracker saves them (-1: none).
 pub fn saved(w: &World, e: Entity) -> Option<(i32, i32)> {
     let p = w.get::<Soak>(e)?.0;
-    // The eyes went under and the goal has not started the count yet: it counts from the tick they went under (`Flip`), as it will.
     let Some(s) = w.get::<Soaking>(e) else {
-        let f = w.get::<Flip>(e)?.0;
-        return Some((now_of(w, e).saturating_sub(f) as i32, -1));
+        // The eyes went under at this tick and the change is read at the next one: the tick it went under counts already.
+        if let Some(f) = w.get::<Flip>(e) {
+            return Some((now_of(w, e).saturating_sub(f.0) as i32 + 1, -1));
+        }
+        return on(w, e, p.trigger).then_some((1, -1));
     };
     let left = ticks_left(w, e, *s) as i32;
     if s.converting {
         Some((p.soak, (left - 1).max(0)))
     } else {
-        Some(((p.soak - 1 - left).max(0), -1))
+        Some(((p.soak - left).max(0), -1))
     }
 }
 /// `(affliction, conversion)` the tracker saves for a count of trigger `t`: -1 for each when no count runs (`ConversionTracker`). `None` for
@@ -274,8 +276,8 @@ pub fn resume(w: &mut World, e: Entity, converting: bool, left: i32) {
         let at = now + ticks as u64;
         w.entity_mut(e).insert((Soaking { converting: true, at, began: now }, Converting { until: at }));
     } else {
-        ticks = (p.soak - 1 - left).max(0);
-        w.entity_mut(e).insert(Soaking { converting: false, at: now + ticks as u64, began: now.saturating_sub(left.max(0) as u64) });
+        ticks = (p.soak - left).max(0);
+        w.entity_mut(e).insert(Soaking { converting: false, at: now + ticks as u64, began: (now + 1).saturating_sub(left.max(0) as u64) });
     }
     // Held until the next tick: `NoAi` may be loaded after this key, and then the count waits for its lift.
     hold(w, e, ticks as u64);
@@ -362,17 +364,22 @@ mod tests {
     }
 
     #[test]
-    fn in_water_time_counts_from_the_first_tick_under() {
-        if guard("in_water_time_counts_from_the_first_tick_under") {
+    fn in_water_time_counts_from_the_tick_the_eyes_go_under() {
+        if guard("in_water_time_counts_from_the_tick_the_eyes_go_under") {
             return;
         }
         let (mut h, e) = zombie();
-        h.world.resource_mut::<Events>().eye_entered_water.push(e);
+        h.world.entity_mut(e).insert(FluidState::default());
         let mut seen = Vec::new();
-        for _ in 0..3 {
+        // The eyes go under during tick 1 (the change), the goal reads it at tick 2.
+        h.world.entity_mut(e).insert(FluidState { in_water: true, eye_in_water: true, ..Default::default() });
+        for k in 1..=12 {
             h.tick();
             seen.push(in_water_time(&h, e));
+            if k == 1 {
+                h.world.resource_mut::<Events>().eye_entered_water.push(e);
+            }
         }
-        assert_eq!(seen, [Some(1), Some(2), Some(3)]);
+        assert_eq!(seen, (1..=12).map(Some).collect::<Vec<_>>());
     }
 }
