@@ -130,7 +130,7 @@ impl Game<'_> {
             self.audio.play("minecraft:entity.item.pickup", Some(feet), 0.2, pitch);
         }
     }
-    /// One orb of `feet`'s reach every 2 ticks (`ExperienceOrb.playerTouch`): P gives its value (`collect_orb`), the host the points.
+    /// One orb of `feet`'s reach every 2 ticks (`ExperienceOrb.playerTouch`): P gives its value (`collect_orb`), the host the points. No sound: the client plays it on `take_item_entity`.
     pub(in crate::game) fn ecs_player_orbs(&mut self, feet: Option<[f64; 3]>) {
         let Some(feet) = feet.filter(|_| self.xp_delay == 0) else { return };
         let mut next = self.next_entity;
@@ -141,9 +141,6 @@ impl Game<'_> {
         let Some(points) = self.ecs_with(|ecs, mw| ecs.collect_orb(mw, orb)) else { return };
         self.xp_delay = 2;
         self.add_pickup(Taken::Ecs { id: orb, count: 1, at, kind: "orb" }, Collector::Player);
-        let mut random = myriade_engine::random_source::create();
-        let pitch = (random.next_float() - random.next_float()) * 0.35 + 0.9;
-        self.audio.play("minecraft:entity.experience_orb.pickup", Some(at), 0.1, pitch);
         let gained = self.mending(points);
         if gained > 0 {
             self.give_experience_points(gained as i32);

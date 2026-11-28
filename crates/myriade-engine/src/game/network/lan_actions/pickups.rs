@@ -93,7 +93,6 @@ impl Game<'_> {
         }
         let pick = self.world.random.next_int_bound(touching.len() as i32).unwrap_or(0) as usize;
         let orb = touching[pick];
-        let orb_at = self.ecs.position(orb).unwrap_or(at);
         if self.ecs.orb(orb).is_none() {
             return;
         }
@@ -106,9 +105,6 @@ impl Game<'_> {
         if let Some(host) = self.lan.as_ref() {
             host.hub.take_item(orb as i32, id, 1, at);
         }
-        let mut random = myriade_engine::random_source::create();
-        let pitch = (random.next_float() - random.next_float()) * 0.35 + 0.9;
-        self.audio.play("minecraft:entity.experience_orb.pickup", Some(orb_at), 0.1, pitch);
         self.as_guest(conn, |game| {
             let rest = game.mending(value);
             if rest > 0 {
