@@ -135,7 +135,7 @@ pub fn witness_murder(w: &mut World, dead: Entity, player: u32) {
     let mut near = Vec::new();
     w.resource::<crate::cow::Index>().for_radius(at.x, at.z, 16.0, |c| near.push(c));
     for v in near {
-        if v == dead || w.get::<Witness>(v).is_none() {
+        if v == dead || w.get::<Witness>(v).is_none() || w.get::<crate::dragon::flight::NoAi>(v).is_some() {
             continue;
         }
         let Some(to) = w.get::<crate::cow::Pos>(v).map(|p| p.0) else { continue };

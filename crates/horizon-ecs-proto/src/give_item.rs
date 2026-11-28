@@ -53,7 +53,13 @@ pub struct Curing {
     pub into: &'static str,
     pub starter: Option<u128>,
 }
-pub static GIVE: Rule = Rule { name: "give_item", equip: |_, _, _| {}, attrs: no_attrs, interact };
+pub static GIVE: Rule = Rule { name: "give_item", equip, attrs: no_attrs, interact };
+/// A cure makes its entity a zombie villager: `ZombieVillagerData` is set at creation, as the vanilla constructor gives it (plains, no profession, level 1).
+fn equip(w: &mut World, e: Entity, p: &'static (dyn std::any::Any + Sync)) {
+    if params::<GiveParams>(p).cure.is_some() && w.get::<crate::bridge::sync_a::ZombieVillagerData>(e).is_none() {
+        w.entity_mut(e).insert(crate::bridge::sync_a::ZombieVillagerData([2, 0, 1]));
+    }
+}
 
 fn interact(w: &mut World, e: Entity, p: &'static (dyn std::any::Any + Sync), i: &crate::behaviours::Interaction) -> bool {
     let p = *params::<GiveParams>(p);
@@ -164,4 +170,59 @@ pub fn take_from_hand(w: &mut World, i: &crate::behaviours::Interaction) {
         w.resource_mut::<Online>().set(hand);
     }
     w.resource_mut::<Events>().host.held_used(i.player, i.item);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cow::Herd;
+    use crate::goals::{Online, Player};
+    use horizon_core::nbt::{Compound, JavaString, Tag};
+
+    /// A zombie villager of a flat slab, awake, the player 1 holding a golden apple in hand.
+    fn world() -> Option<(Herd, Entity)> {
+        std::env::var_os("HORIZON_TEST_RESOURCES")?;
+        let mut h = Herd::with_slab_awake(60, true, false);
+        crate::goals::set_lazy_look(&mut h.world, false);
+        let table = h.world.resource::<SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:zombie_villager").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 31);
+        h.world.get_mut::<ActiveUntil>(e).unwrap().0 = u64::MAX;
+        h.tick();
+        crate::player_uuids::join(&mut h.world, 1, 7);
+        let apple = crate::items::item_id("minecraft:golden_apple");
+        h.world.resource_mut::<Online>().set(Player { id: 1, main: apple, ..Default::default() });
+        Some((h, e))
+    }
+
+    /// A golden apple given by player 1 to a zombie villager under Weakness: the cure runs and its count is saved.
+    #[test]
+    fn golden_apple_under_weakness_starts_a_saved_cure() {
+        let Some((mut h, e)) = world() else {
+            eprintln!("skipped: HORIZON_TEST_RESOURCES unset");
+            return;
+        };
+        crate::effects::add(&mut h.world, e, crate::effects::Kind::Weakness, 0, 6000);
+        let apple = crate::items::item_id("minecraft:golden_apple");
+        assert!(crate::goals::interact(&mut h.world, e, &crate::behaviours::Interaction { player: 1, item: apple }));
+        let c = crate::nbt::save(&h.world, e).expect("saved");
+        let Some(Tag::Int(left)) = c.get(&JavaString::from("ConversionTime")) else { panic!("ConversionTime absent") };
+        assert!((3600..=6000).contains(left), "count {left}");
+    }
+
+    /// `ConversionTime:20` read from the NBT: the zombie villager becomes a villager within 25 ticks.
+    #[test]
+    fn a_saved_count_converts_within_25_ticks() {
+        let Some((mut h, e)) = world() else {
+            eprintln!("skipped: HORIZON_TEST_RESOURCES unset");
+            return;
+        };
+        let mut patch = Compound::new();
+        patch.insert("ConversionTime".into(), Tag::Int(20));
+        assert!(crate::nbt::merge(&mut h.world, e, &patch));
+        for _ in 0..25 {
+            h.tick();
+        }
+        assert!(h.world.get_entity(e).is_err(), "the zombie villager is still there");
+    }
 }

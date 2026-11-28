@@ -86,11 +86,8 @@ fn can_use(w: &mut World, e: Entity, _: Inst) -> bool {
 }
 fn start(w: &mut World, e: Entity, _: Inst) {
     let flip = w.entity_mut(e).take::<Flip>().map(|f| f.0);
-    // A count resumed from a save has its deadline armed already; a count frozen by `NoAi` runs on from its time left.
-    if let Some(s) = w.get::<Soaking>(e).copied() {
-        if let Some(h) = w.entity_mut(e).take::<Held>() {
-            thaw(w, e, s, h.0);
-        }
+    // A count resumed from a save has its deadline armed already (or frozen, `Held`, and thawed when `NoAi` is lifted).
+    if w.get::<Soaking>(e).is_some() {
         return;
     }
     let soak = w.get::<Soak>(e).unwrap().0.soak;
@@ -116,7 +113,18 @@ fn stop(w: &mut World, e: Entity, _: Inst) {
 fn freeze(w: &mut World, e: Entity) {
     let s = w.get::<Soaking>(e).copied().unwrap();
     let left = ticks_left(w, e, s);
+    hold(w, e, left);
+}
+/// Freezes the count with `left` ticks to go: `Held` keeps them, `at` is out of reach.
+fn hold(w: &mut World, e: Entity, left: u64) {
+    let s = *w.get::<Soaking>(e).unwrap();
     w.entity_mut(e).insert((Held(left), Soaking { at: u64::MAX, ..s }));
+}
+/// `NoAi` lifted (the tick it is removed): a count frozen under it runs on from its time left.
+fn thaw_held(w: &mut World, e: Entity) {
+    let Some(s) = w.get::<Soaking>(e).copied() else { return };
+    let Some(h) = w.entity_mut(e).take::<Held>() else { return };
+    thaw(w, e, s, h.0);
 }
 /// The ticks left to the deadline of a count: frozen while it is `Held`, else counted down to `at`.
 fn ticks_left(w: &World, e: Entity, s: Soaking) -> u64 {
@@ -144,8 +152,12 @@ fn water_events(
     flipped: Query<(), With<Flip>>,
     dry_in: Query<Entity, (Added<InPowderSnow>, With<Soak>)>,
     mut dry_out: RemovedComponents<InPowderSnow>,
+    mut lifted: RemovedComponents<NoAi>,
     mut reqs: ResMut<Requests>,
 ) {
+    for e in lifted.read() {
+        reqs.0.push(Req::Call(e, thaw_held));
+    }
     for e in ev.eye_entered_water.iter() {
         if matches!(soaks.get(e), Ok((s, false)) if s.0.trigger == Trigger::Water) {
             reqs.0.push(Req::Call(e, mark_and_wake));
@@ -214,7 +226,12 @@ fn due(w: &mut World, e: Entity) {
 
 /// `(InWaterTime, DrownedConversionTime)` of the count in progress, as the tracker saves them (-1: none).
 pub fn saved(w: &World, e: Entity) -> Option<(i32, i32)> {
-    let (s, p) = (w.get::<Soaking>(e)?, w.get::<Soak>(e)?.0);
+    let p = w.get::<Soak>(e)?.0;
+    // The eyes went under and the goal has not started the count yet: it counts from the tick they went under (`Flip`), as it will.
+    let Some(s) = w.get::<Soaking>(e) else {
+        let f = w.get::<Flip>(e)?.0;
+        return Some((now_of(w, e).saturating_sub(f) as i32 + 1, -1));
+    };
     let left = ticks_left(w, e, *s) as i32;
     if s.converting {
         Some((p.soak, (left - 1).max(0)))
@@ -254,6 +271,10 @@ pub fn resume(w: &mut World, e: Entity, converting: bool, left: i32) {
     } else {
         ticks = (p.soak - left).max(0);
         w.entity_mut(e).insert(Soaking { converting: false, at: now + ticks as u64, began: (now + 1).saturating_sub(left.max(0) as u64) });
+    }
+    if w.get::<NoAi>(e).is_some() {
+        hold(w, e, ticks as u64);
+        return;
     }
     crate::cow::after(w, e, ticks, due);
     wake_it(w, e);
