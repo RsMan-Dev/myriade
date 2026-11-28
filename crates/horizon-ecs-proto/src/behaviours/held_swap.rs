@@ -131,7 +131,9 @@ pub fn axolotl_data(w: &World, e: Entity, to: &mut ItemStack) {
 }
 /// `Tadpole.saveToBucketTag`: `Age` and `AgeLocked`.
 pub fn tadpole_data(w: &World, e: Entity, to: &mut ItemStack) {
-    put_entity_data(to, "Age", Tag::Int(crate::behaviours::tadpole_age::age_of(w, e)));
+    // Vanilla buckets it before the tick's `age++` (24 of 24 at the bench): one less than `age_of` (never below 0).
+    let age = crate::behaviours::tadpole_age::age_of(w, e);
+    put_entity_data(to, "Age", Tag::Int(if w.get::<AgeLocked>(e).is_some() { age } else { (age - 1).max(0) }));
     put_entity_data(to, "AgeLocked", Tag::Byte(i8::from(w.get::<AgeLocked>(e).is_some())));
 }
 pub static HELD_SWAP: Rule = Rule { name: "held_swap", equip: |_, _, _| {}, attrs: no_attrs, interact };

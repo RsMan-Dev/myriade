@@ -93,7 +93,8 @@ pub fn birth(w: &mut World, e: Entity, items: &Items) -> Option<Entity> {
         p.0.y = at.y;
     }
     crate::species::goat::inherit_screaming(w, baby, e, m.partner);
-    w.entity_mut(baby).insert(GrowAt(now + GROWN));
+    let born = now_of(w, baby);
+    w.entity_mut(baby).insert(GrowAt(born + GROWN));
     crate::attr_mod::apply_load(w, baby);
     bed_for_child(w, e, baby);
     for p in [e, m.partner] {

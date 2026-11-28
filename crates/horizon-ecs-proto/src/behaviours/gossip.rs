@@ -147,6 +147,19 @@ pub fn witness_murder(w: &mut World, dead: Entity, player: u32) {
     }
 }
 
+/// `Villager.setLastHurtByMob` : un coup d'un joueur donne au témoin un commérage négatif (`VILLAGER_HURT`, 25 pour ce joueur),
+/// puis, s'il vit encore, l'événement 13 (`broadcastEntityEvent`). Un non-témoin ne change pas.
+pub fn hurt_by(w: &mut World, e: Entity, who: &crate::targeting::Who) {
+    if w.get::<Witness>(e).is_none() {
+        return;
+    }
+    let crate::targeting::Who::Player(player) = *who else { return };
+    add(w, e, player, Kind::MinorNegative, PER_EVENT);
+    if w.get::<crate::cow::Health>(e).is_some_and(|h| h.0 > 0.0) {
+        w.resource_mut::<crate::goals::Events>().host.entity_event(e, 13);
+    }
+}
+
 /// `Villager.gossip` : la rencontre de `a` et `b`. Rien si l'un des deux a entendu il y a moins de 1200 ticks. Sinon `a`
 /// reçoit jusqu'à 10 commérages tirés chez `b`, affaiblis par le récit, et les deux notent le temps. Rend si elle a eu lieu
 /// (l'appelant enchaîne `summon_defender::check`).

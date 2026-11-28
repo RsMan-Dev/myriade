@@ -693,6 +693,10 @@ pub(crate) fn apply_damage<const LATE: bool>(
         if matches!(hit.cause, Cause::Lava) {
             commands.queue(move |w: &mut World| burn(w, e));
         }
+        // `setLastHurtByMob` runs before the death check: a fatal hit leaves its gossip, but not the event 13 (`hurt_by` checks `Health`).
+        if let Some(who) = hit.by {
+            commands.queue(move |w: &mut World| crate::behaviours::gossip::hurt_by(w, e, &who));
+        }
         if h.0 <= 0.0 {
             // A totem may save it, the host may keep it `Dying`: `using::lethal` ends the hit once the commands run.
             let (damage, at, left) = (hit.damage, [pos.0.x, pos.0.y, pos.0.z], h.0);

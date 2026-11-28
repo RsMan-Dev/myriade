@@ -232,8 +232,13 @@ fn store(w: &mut World, e: Entity, s: Store, v: u32) {
             }
         },
         Store::MerchantVariant => {
+            // A zombie villager has no `Merchant`: its type is the one of `ZombieVillagerData`, created at plains, no profession, level 1.
             if let Some(mut m) = w.get_mut::<super::trade_offers::Merchant>(e) {
                 m.variant = v as u8;
+            } else if let Some(mut d) = w.get_mut::<crate::bridge::sync_a::ZombieVillagerData>(e) {
+                d.0[0] = v as i32;
+            } else {
+                w.entity_mut(e).insert(crate::bridge::sync_a::ZombieVillagerData([v as i32, 0, 1]));
             }
             crate::bridge::view::mark(w, e);
         }

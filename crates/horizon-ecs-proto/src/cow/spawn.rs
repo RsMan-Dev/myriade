@@ -278,6 +278,7 @@ pub fn forget_birth_draws(world: &mut World, e: Entity, sp: &Species) {
 pub fn spawn_like(world: &mut World, parent: Entity, x: f64, z: f64, seed: u64) -> Entity {
     let sp = world.resource::<SpeciesTable>().0[world.get::<SpeciesId>(parent).unwrap().0 as usize];
     let e = spawn_declared(world, &sp, x, z, seed, false);
+    insert_merchant(world, e, &sp);
     enter_index(world, e);
     crate::rules::equip_all(world, e, sp.rules);
     crate::leash::equip_default(world, e, sp.name);
@@ -292,13 +293,19 @@ pub fn spawn_armed(world: &mut World, sp: &Species, x: f64, z: f64, seed: u64) -
     e
 }
 
+/// The trade data of a merchant species (`r.merchant`), at level 1 with no offers; a species that is not one gets no component.
+/// Shared by `spawn_species` and `spawn_like`, so a baby born of a merchant is a merchant before its type is inherited.
+fn insert_merchant(world: &mut World, e: Entity, sp: &Species) {
+    if crate::species::registry().by_name(sp.name).is_ok_and(|r| r.merchant) {
+        world.entity_mut(e).insert_if_new(crate::behaviours::trade_offers::Merchant::new(false, 0, 0));
+    }
+}
+
 /// Spawns an animal of species `sp` (with the extra data of a species that attacks).
 pub fn spawn_species(world: &mut World, sp: &Species, x: f64, z: f64, seed: u64) -> Entity {
     let e = spawn_declared(world, sp, x, z, seed, true);
+    insert_merchant(world, e, sp);
     if let Ok(r) = crate::species::registry().by_name(sp.name) {
-        if r.merchant {
-            world.entity_mut(e).insert_if_new(crate::behaviours::trade_offers::Merchant::new(false, 0, 0));
-        }
         if r.no_portal {
             world.entity_mut(e).insert(crate::portal::NoPortal);
         }

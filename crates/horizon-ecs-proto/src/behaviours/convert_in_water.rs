@@ -12,6 +12,7 @@ use super::*;
 use crate::cow::*;
 use crate::goals::*;
 use crate::inside_effects::InPowderSnow;
+use crate::dragon::flight::NoAi;
 
 /// What starts the count: the eyes under water (`Zombie`), or the body in powder snow (`Skeleton.freezingTracker`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,11 @@ pub struct Soaking {
 #[component(storage = "SparseSet")]
 struct Flip(u64);
 
+/// A count frozen by `NoAi` (vanilla's tracker does not tick while `isNoAi`): the ticks left to its deadline, kept until `NoAi` is lifted.
+#[derive(Component, Clone, Copy, Debug)]
+#[component(storage = "SparseSet")]
+struct Held(u64);
+
 pub static MODULE: Module = Module {
     name: "convert_in_water",
     flags: 0,
@@ -80,8 +86,11 @@ fn can_use(w: &mut World, e: Entity, _: Inst) -> bool {
 }
 fn start(w: &mut World, e: Entity, _: Inst) {
     let flip = w.entity_mut(e).take::<Flip>().map(|f| f.0);
-    // A count resumed from a save has its deadline armed already.
-    if w.get::<Soaking>(e).is_some() {
+    // A count resumed from a save has its deadline armed already; a count frozen by `NoAi` runs on from its time left.
+    if let Some(s) = w.get::<Soaking>(e).copied() {
+        if let Some(h) = w.entity_mut(e).take::<Held>() {
+            thaw(w, e, s, h.0);
+        }
         return;
     }
     let soak = w.get::<Soak>(e).unwrap().0.soak;
@@ -91,8 +100,39 @@ fn start(w: &mut World, e: Entity, _: Inst) {
     w.entity_mut(e).insert(Soaking { converting: false, at, began });
     crate::cow::after(w, e, (at - now) as i32, due);
 }
+/// The goal ends; under `NoAi` (posed by `stop_all_goals`) a count whose eyes stay under is kept frozen, the others end.
 fn stop(w: &mut World, e: Entity, _: Inst) {
-    w.entity_mut(e).remove::<(Soaking, Converting, Flip)>();
+    let under = match w.get::<Soak>(e) {
+        Some(p) => on(w, e, p.0.trigger),
+        None => false,
+    };
+    if under && w.get::<NoAi>(e).is_some() && w.get::<Soaking>(e).is_some() {
+        freeze(w, e);
+    } else {
+        w.entity_mut(e).remove::<(Soaking, Converting, Flip, Held)>();
+    }
+}
+/// `NoAi` posed during the count: the time left is kept in `Held`, and the deadline is set out of reach (a timer already armed does nothing).
+fn freeze(w: &mut World, e: Entity) {
+    let s = w.get::<Soaking>(e).copied().unwrap();
+    let left = ticks_left(w, e, s);
+    w.entity_mut(e).insert((Held(left), Soaking { at: u64::MAX, ..s }));
+}
+/// The ticks left to the deadline of a count: frozen while it is `Held`, else counted down to `at`.
+fn ticks_left(w: &World, e: Entity, s: Soaking) -> u64 {
+    match w.get::<Held>(e) {
+        Some(h) => h.0,
+        None => s.at.saturating_sub(now_of(w, e)),
+    }
+}
+/// `NoAi` lifted: the frozen count runs on from its time left, its deadline armed again.
+fn thaw(w: &mut World, e: Entity, s: Soaking, left: u64) {
+    let at = now_of(w, e) + left;
+    w.entity_mut(e).insert(Soaking { at, ..s });
+    if s.converting {
+        w.entity_mut(e).insert(Converting { until: at });
+    }
+    crate::cow::after(w, e, left as i32, due);
 }
 /// The water events: the eyes going under wake the goal; the eyes or the body leaving the water end the count.
 fn systems(s: &mut Schedule, slot: GoalSlot) {
@@ -126,7 +166,11 @@ fn water_events(
 /// The trigger of `t` is gone: the count ends, or the event of its start is dropped.
 fn leave(e: Entity, t: Trigger, soaks: &Query<(&Soak, Has<Soaking>)>, flipped: &Query<(), With<Flip>>, reqs: &mut Requests) {
     match soaks.get(e) {
-        Ok((s, true)) if s.0.trigger == t => reqs.0.push(Req::End(e, s.1)),
+        // The cancel also drops a count frozen under `NoAi`, which has no running goal to end it.
+        Ok((s, true)) if s.0.trigger == t => {
+            reqs.0.push(Req::End(e, s.1));
+            reqs.0.push(Req::Call(e, cancel));
+        }
         Ok((s, false)) if s.0.trigger == t && flipped.contains(e) => reqs.0.push(Req::Call(e, clear_flip)),
         _ => {}
     }
@@ -144,7 +188,7 @@ fn wake_it(w: &mut World, e: Entity) {
     crate::goals::wake(w, e, &MODULE);
 }
 fn cancel(w: &mut World, e: Entity) {
-    w.entity_mut(e).remove::<(Soaking, Converting)>();
+    w.entity_mut(e).remove::<(Soaking, Converting, Held)>();
     crate::goals::end(w, e, &MODULE);
 }
 /// A deadline: the soak is over (the conversion begins, if the eyes are still under) or the conversion is. A deadline of a count that was
@@ -171,11 +215,11 @@ fn due(w: &mut World, e: Entity) {
 /// `(InWaterTime, DrownedConversionTime)` of the count in progress, as the tracker saves them (-1: none).
 pub fn saved(w: &World, e: Entity) -> Option<(i32, i32)> {
     let (s, p) = (w.get::<Soaking>(e)?, w.get::<Soak>(e)?.0);
-    let now = now_of(w, e);
+    let left = ticks_left(w, e, *s) as i32;
     if s.converting {
-        Some((p.soak, (s.at.saturating_sub(now) as i32 - 1).max(0)))
+        Some((p.soak, (left - 1).max(0)))
     } else {
-        Some((now.saturating_sub(s.began) as i32 + 1, -1))
+        Some(((p.soak - left).max(0), -1))
     }
 }
 /// `(affliction, conversion)` the tracker saves for a count of trigger `t`: -1 for each when no count runs (`ConversionTracker`). `None` for

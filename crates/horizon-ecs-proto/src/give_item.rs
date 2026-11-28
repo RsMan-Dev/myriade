@@ -100,7 +100,7 @@ fn interact(w: &mut World, e: Entity, p: &'static (dyn std::any::Any + Sync), i:
 pub fn start_cure(w: &mut World, e: Entity, c: Cure, ticks: i32, starter: Option<u128>) {
     effects::remove(w, e, Kind::Weakness);
     if let Some(k) = c.grants {
-        effects::add(w, e, k, 0, ticks);
+        effects::add(w, e, k, (effects::difficulty(w) as i32 - 1).min(0), ticks);
     }
     let until = crate::cow::now_of(w, e) + ticks as u64;
     w.entity_mut(e).insert((Converting { until }, Curing { into: c.into, starter }));
