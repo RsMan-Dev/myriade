@@ -174,8 +174,8 @@ pub fn move_events(
             }
             // `Entity.doWaterSplashSound`: the species' splash, its volume the speed (`min(1, 0.2 * |v|)`) and a pitch from the entity's stream.
             if !silent {
-                // An object's splash reads the velocity of the row before (`applyGravity` and the friction ran since the last water read).
-                let [x, y, z] = if still { s.v1 } else { s.v2 };
+                // An object's splash reads the velocity its tick left: its water is measured after its move (`item_fluids_again`).
+                let [x, y, z] = if still { cur } else { s.v2 };
                 let speed = ((x * x * 0.2 + y * y + z * z * 0.2).sqrt() as f32 * 0.2).min(1.0);
                 let pitch = splash_pitch(rng.as_deref_mut());
                 let name = names.get(e).map_or("", |n| n.0);
@@ -212,7 +212,7 @@ fn flaps(cfg: &Params, e: Entity, age: u64, on_ground: bool) -> bool {
 }
 
 pub fn register(s: &mut bevy_ecs::schedule::Schedule) {
-    s.add_systems(move_events.after(crate::cow::travel).after(crate::locomotion::fly::travel));
+    s.add_systems(move_events.after(crate::cow::travel).after(crate::locomotion::fly::travel).after(crate::item::item_fluids_again));
 }
 
 #[cfg(test)]
@@ -256,15 +256,15 @@ mod tests {
     /// A stack thrown as a death throws it (`spawn_at_location`: up 0.2) in a lake, it rises out and falls back in: its splash is the
     /// speed it had at the entry (`vy` -0.115, `0.2 * 0.115`), not the speed of the row before.
     #[test]
-    #[ignore = "attend la trace vanilla de la mesure 104"]
     fn thrown_loot_splash_reads_the_entry_speed() {
         let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
-        h.fill_water(4);
-        let at = Vec3::new(0.5, 4.2, 0.5);
+        h.fill_water(106);
+        let at = Vec3::new(0.5, 103.2, 0.5);
         let mut rng = horizon_core::random::LegacyRandom::new(7);
         let e = crate::item::spawn_at_location(&mut h.world, myriade_engine_lib::items::ItemStack::new("minecraft:cod", 1), at, &mut rng);
         let mut trace = Vec::new();
         let mut volumes = Vec::new();
+        let mut sound_tick = None;
         for _ in 0..80 {
             h.tick();
             trace.push((h.world.get::<Pos>(e).unwrap().0.y, h.world.get::<Vel>(e).unwrap().0.y));
@@ -272,12 +272,17 @@ mod tests {
                 if let crate::host_out::HostEvent::Sound { name, volume, .. } = ev {
                     if name == "entity.generic.splash" {
                         volumes.push(volume);
+                        sound_tick = Some(trace.len() - 1);
                     }
                 }
             }
         }
         assert_eq!(volumes.len(), 1, "one splash on re-entering the water, trace (y, vy) {trace:?}");
         assert!((volumes[0] - 0.023).abs() < 0.001, "volume {} expected 0.023, trace (y, vy) {trace:?}", volumes[0]);
+        // The splash is in the tick whose end puts the bottom of the box under the surface (lake top 106, a source at 8/9).
+        let surface = 106.0 + 8.0 / 9.0;
+        let t = sound_tick.unwrap();
+        assert!(trace[t].0 < surface && trace[t - 1].0 > surface, "splash tick {t} not the entry, trace (y, vy) {trace:?}");
     }
 
     /// A cod at rest (v = 0) in deep water: each tick takes the lift of the water (+0.005, `FishMoveControl`); the speed under 0.003 is

@@ -150,11 +150,27 @@ pub fn register(s: &mut bevy_ecs::schedule::Schedule) {
 }
 
 /// `ItemEntity.tick` ends with a second `updateFluidInteraction` (the first is `Entity.baseTick`'s): an item in a current is pushed twice a tick,
-/// the second time from where it has moved to.
-pub(crate) fn item_fluids_again(level: Res<Level>, mut q: Query<(&Bounds, &Pos, &mut Vel, Option<&FluidParams>), (With<Item>, With<InFluid>)>) {
+/// the second time from where it has moved to, and its fluid state is measured again there (an entry splashes in the same tick).
+pub(crate) fn item_fluids_again(
+    level: Res<Level>,
+    mut commands: Commands,
+    mut q: Query<(Entity, &Bounds, &Pos, &mut Vel, &mut FluidState, Option<&FluidParams>), (With<Item>, With<Moving>)>,
+) {
     let mw = level.mw.0;
-    for (b, p, mut v, fp) in &mut q {
-        mw.fluids_pushed(b.0, p.0.y + fp.map_or(0.0, |f| f.eye_height), &mut v.0);
+    for (e, b, p, mut v, mut fs, fp) in &mut q {
+        let f = mw.fluids_pushed(b.0, p.0.y + fp.map_or(0.0, |f| f.eye_height), &mut v.0);
+        *fs = FluidState {
+            water: f.water,
+            lava: f.lava,
+            in_water: f.in_water,
+            in_lava: f.in_lava,
+            eye_in_water: f.eye_in_water,
+            eye_in_lava: f.eye_in_lava,
+            was_eye_in_water: fs.eye_in_water,
+        };
+        if f.in_water || f.in_lava {
+            commands.entity(e).insert(InFluid);
+        }
     }
 }
 
