@@ -166,8 +166,9 @@ pub fn move_events(
                 }
             }
         }
-        // `updateFluidInteraction`: entering water splashes. `checkFallDamage`: a landing after a fall hits the ground.
-        if !s.was_water && fs.in_water {
+        // `updateFluidInteraction`: entering water splashes (not an orb: `ExperienceOrb.doWaterSplashEffect` is empty, game event included).
+        // `checkFallDamage`: a landing after a fall hits the ground.
+        if !s.was_water && fs.in_water && !b.orb {
             if heard {
                 ev.host.game_event_by(e, "minecraft:splash", at, false, sneaking, cfg.dampens);
             }
