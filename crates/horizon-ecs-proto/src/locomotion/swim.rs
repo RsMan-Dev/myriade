@@ -148,7 +148,7 @@ fn systems(s: &mut bevy_ecs::schedule::Schedule, _: crate::goals::GoalSlot) {
     s.add_systems((
         pathfind.after(crate::cow::pathfind).before(crate::cow::follow),
         follow.after(crate::cow::follow).before(crate::cow::path_ended),
-        move_control.after(crate::cow::move_control),
+        move_control.after(crate::cow::move_control).before(travel),
         dry_air.before(crate::cow::apply_damage::<false>),
         dry.after(crate::cow::wall_check).before(crate::cow::travel),
         travel.after(crate::cow::travel).before(crate::cow::ordered_pass),

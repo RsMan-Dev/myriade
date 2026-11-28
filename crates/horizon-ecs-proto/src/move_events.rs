@@ -252,4 +252,59 @@ mod tests {
         assert_eq!(volumes.len(), 1, "one splash on entering the water, trace (y, vy) {trace:?}");
         assert!((volumes[0] - 0.023).abs() < 0.0005, "volume {} expected 0.023, trace (y, vy) {trace:?}", volumes[0]);
     }
+
+    /// A stack thrown as a death throws it (`spawn_at_location`: up 0.2) in a lake, it rises out and falls back in: its splash is the
+    /// speed it had at the entry (`vy` -0.115, `0.2 * 0.115`), not the speed of the row before.
+    #[test]
+    #[ignore = "attend la trace vanilla de la mesure 104"]
+    fn thrown_loot_splash_reads_the_entry_speed() {
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        h.fill_water(4);
+        let at = Vec3::new(0.5, 4.2, 0.5);
+        let mut rng = horizon_core::random::LegacyRandom::new(7);
+        let e = crate::item::spawn_at_location(&mut h.world, myriade_engine_lib::items::ItemStack::new("minecraft:cod", 1), at, &mut rng);
+        let mut trace = Vec::new();
+        let mut volumes = Vec::new();
+        for _ in 0..80 {
+            h.tick();
+            trace.push((h.world.get::<Pos>(e).unwrap().0.y, h.world.get::<Vel>(e).unwrap().0.y));
+            for ev in h.world.resource_mut::<Events>().host.drain() {
+                if let crate::host_out::HostEvent::Sound { name, volume, .. } = ev {
+                    if name == "entity.generic.splash" {
+                        volumes.push(volume);
+                    }
+                }
+            }
+        }
+        assert_eq!(volumes.len(), 1, "one splash on re-entering the water, trace (y, vy) {trace:?}");
+        assert!((volumes[0] - 0.023).abs() < 0.001, "volume {} expected 0.023, trace (y, vy) {trace:?}", volumes[0]);
+    }
+
+    /// A cod at rest (v = 0) in deep water: each tick takes the lift of the water (+0.005, `FishMoveControl`); the speed under 0.003 is
+    /// dropped before the control (`LivingEntity.aiStep`), so the rise is 0.005 a tick (103.050 at the tenth tick, as vanilla).
+    #[test]
+    fn cod_at_rest_in_deep_water_is_lifted_from_its_first_tick() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        h.fill_water(110);
+        h.tick();
+        let table = h.world.resource::<crate::cow::SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:cod").unwrap();
+        let e = crate::cow::spawn_species(&mut h.world, &sp, 0.5, 0.5, 9);
+        h.world.get_mut::<crate::cow::ActiveUntil>(e).unwrap().0 = u64::MAX;
+        let y0 = 103.0;
+        h.teleport(e, Vec3::new(0.5, y0, 0.5));
+        h.world.get_mut::<Vel>(e).unwrap().0 = Vec3::new(0.0, 0.0, 0.0);
+        let mut trace = Vec::new();
+        for _ in 0..10 {
+            h.tick();
+            trace.push(h.world.get::<Pos>(e).unwrap().0.y);
+        }
+        for (n, y) in trace.iter().enumerate() {
+            let want = y0 + 0.005 * (n as f64 + 1.0);
+            assert!((y - want).abs() < 1e-6, "tick {} at y0 + 0.005 * {}, trace y {trace:?}", n + 1, n + 1);
+        }
+    }
 }
