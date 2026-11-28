@@ -228,4 +228,28 @@ mod tests {
         assert!(flaps(&allay, e, 7, false) && !flaps(&allay, e, 7, true));
         assert!(!flaps(&Params::DEFAULT, e, 0, false));
     }
+
+    /// A dropped object falling onto a lake: its splash volume is the speed it had when it entered (`vy` -0.115, `0.2 * 0.115`).
+    #[test]
+    fn object_splash_volume_is_the_entry_speed() {
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        h.fill_water(4);
+        let at = Vec3::new(0.5, 5.06, 0.5);
+        let e = crate::item::drop_item(&mut h.world, myriade_engine_lib::items::ItemStack::new("minecraft:cod", 1), at, Vec3::new(0.0, 0.0, 0.0), 0);
+        let mut trace = Vec::new();
+        let mut volumes = Vec::new();
+        for _ in 0..6 {
+            h.tick();
+            trace.push((h.world.get::<Pos>(e).unwrap().0.y, h.world.get::<Vel>(e).unwrap().0.y));
+            for ev in h.world.resource_mut::<Events>().host.drain() {
+                if let crate::host_out::HostEvent::Sound { name, volume, .. } = ev {
+                    if name == "entity.generic.splash" {
+                        volumes.push(volume);
+                    }
+                }
+            }
+        }
+        assert_eq!(volumes.len(), 1, "one splash on entering the water, trace (y, vy) {trace:?}");
+        assert!((volumes[0] - 0.023).abs() < 0.0005, "volume {} expected 0.023, trace (y, vy) {trace:?}", volumes[0]);
+    }
 }

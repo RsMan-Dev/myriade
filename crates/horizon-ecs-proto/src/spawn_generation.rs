@@ -35,6 +35,7 @@ pub fn spawn_chunk_packs(w: &mut World, mw: &MobWorld<'_>, cx: i32, cz: i32, reg
     let probability = info.creature_probability;
     let mut random = WorldgenRandom::new(LegacyRandom::new(0));
     random.set_decoration_seed(mw.world_seed(), xo, zo);
+    let mut nborn = 0u64;
     while random.next_float() < probability {
         let Some(entry) = pick(&list, &mut random) else { continue };
         let count = sample(entry, &mut random);
@@ -67,8 +68,9 @@ pub fn spawn_chunk_packs(w: &mut World, mw: &MobWorld<'_>, cx: i32, cz: i32, reg
                         // `Mob.checkSpawnObstruction`: no liquid in the box unless the species lives in it; `WorldGenRegion.getEntities` is empty,
                         // so no creature of the pack is ever "in the way" while a chunk is generated.
                         if def.liquid || !mw.contains_any_liquid(probe) {
-                            let seed = region.next_long() as u64;
+                            let seed = entity_seed(xo, zo, fx, fz, nborn);
                             success = born_finalized_with(w, mw, &sp, [fx, fy, fz], seed, f64::INFINITY, SpawnReason::ChunkGeneration, &mut group, region).is_some();
+                            nborn += u64::from(success);
                         }
                     }
                 }
@@ -83,6 +85,14 @@ pub fn spawn_chunk_packs(w: &mut World, mw: &MobWorld<'_>, cx: i32, cz: i32, reg
             }
         }
     }
+}
+/// The seed of a creature's own random, drawn from a local `Random` seeded by its place and the creatures born before it in the call.
+/// The region's random is not used: the entity has its own, not seeded from the level.
+fn entity_seed(xo: i32, zo: i32, fx: f64, fz: f64, nborn: u64) -> u64 {
+    let mut h = fx.to_bits() ^ fz.to_bits().rotate_left(29) ^ ((xo as u32 as u64) << 32 | zo as u32 as u64) ^ nborn.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    LegacyRandom::new((h ^ (h >> 31)) as i64).next_long() as u64
 }
 /// `WeightedList.getRandom`: a draw below the total weight, then the entry it lands in; None when the total is not positive.
 fn pick<'a>(list: &'a [Entry], random: &mut impl RandomSource) -> Option<&'a Entry> {
