@@ -238,6 +238,7 @@ pub mod stand_pose;
 pub mod breath_air;
 pub mod stare_freeze;
 pub mod breed;
+pub mod tadpole_age;
 pub mod swim_with_player;
 pub mod climb_on_powder_snow;
 pub mod do_nothing;

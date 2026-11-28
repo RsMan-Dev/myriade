@@ -173,7 +173,8 @@ pub fn move_events(
             }
             // `Entity.doWaterSplashSound`: the species' splash, its volume the speed (`min(1, 0.2 * |v|)`) and a pitch from the entity's stream.
             if !silent {
-                let [x, y, z] = s.v2;
+                // An object's splash reads the velocity of the row before (`applyGravity` and the friction ran since the last water read).
+                let [x, y, z] = if still { s.v1 } else { s.v2 };
                 let speed = ((x * x * 0.2 + y * y + z * z * 0.2).sqrt() as f32 * 0.2).min(1.0);
                 let pitch = splash_pitch(rng.as_deref_mut());
                 let name = names.get(e).map_or("", |n| n.0);

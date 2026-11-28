@@ -131,7 +131,8 @@ pub fn axolotl_data(w: &World, e: Entity, to: &mut ItemStack) {
 }
 /// `Tadpole.saveToBucketTag`: `Age` and `AgeLocked`.
 pub fn tadpole_data(w: &World, e: Entity, to: &mut ItemStack) {
-    age_data(w, e, to);
+    put_entity_data(to, "Age", Tag::Int(crate::behaviours::tadpole_age::age_of(w, e)));
+    put_entity_data(to, "AgeLocked", Tag::Byte(i8::from(w.get::<AgeLocked>(e).is_some())));
 }
 pub static HELD_SWAP: Rule = Rule { name: "held_swap", equip: |_, _, _| {}, attrs: no_attrs, interact };
 fn interact(w: &mut World, e: Entity, p: &'static (dyn std::any::Any + Sync), i: &crate::behaviours::Interaction) -> bool {

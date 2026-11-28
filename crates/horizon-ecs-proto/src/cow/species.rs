@@ -224,6 +224,8 @@ pub mod tag {
     pub const ANGER_UNSET: u32 = 1 << 13;
     /// `Goat`: saves `IsScreamingGoat` (`false` unless the screaming marker is there).
     pub const SCREAMER: u32 = 1 << 14;
+    /// `TropicalFish`: saves `Variant` (its default 0 when never drawn).
+    pub const TROPICAL: u32 = 1 << 15;
 }
 
 
@@ -382,6 +384,9 @@ pub(crate) fn tags_of(kind: &myriade_engine_lib::mobs::MobType) -> u32 {
     }
     if s == S::Tadpole {
         t |= tag::TADPOLE;
+    }
+    if s == S::TropicalFish {
+        t |= tag::TROPICAL;
     }
     if matches!(s, S::Camel | S::CamelHusk) {
         t |= tag::CAMEL;

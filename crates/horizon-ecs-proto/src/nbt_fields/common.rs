@@ -131,6 +131,11 @@ fn untamed(w: &World, e: Entity) -> bool {
     w.get::<crate::cow::SpeciesId>(e).is_none_or(|id| crate::cow::tags_of_id(*id) & tag::CAMEL == 0) && w.get::<crate::tame::Owner>(e).is_none_or(|o| o.0.is_none()) && w.get::<crate::spring_trap::Tamed>(e).is_none()
 }
 
+/// A fish whose whole `Variant` is held (`WholeVariant`, drawn) saves it through its field; one never drawn saves the default.
+fn no_whole_variant(w: &World, e: Entity) -> bool {
+    w.get::<crate::behaviours::spawn_draw::WholeVariant>(e).is_none()
+}
+
 pub const TAGGED_DEFAULTS: &[Tagged] = &[
     Tagged { tag: tag::AGEING, key: "Age", default: zero_int, gate: always },
     Tagged { tag: tag::AGEING, key: "AgeLocked", default: zero_byte, gate: always },
@@ -156,6 +161,7 @@ pub const TAGGED_DEFAULTS: &[Tagged] = &[
     Tagged { tag: tag::TADPOLE, key: "FromBucket", default: one_byte, gate: always },
     Tagged { tag: tag::BUCKETABLE, key: "FromBucket", default: zero_byte, gate: always },
     Tagged { tag: tag::SCREAMER, key: "IsScreamingGoat", default: zero_byte, gate: always },
+    Tagged { tag: tag::TROPICAL, key: "Variant", default: zero_int, gate: no_whole_variant },
 ];
 
 /// The tagged defaults that apply to the entity (its species' class bits and the gate).

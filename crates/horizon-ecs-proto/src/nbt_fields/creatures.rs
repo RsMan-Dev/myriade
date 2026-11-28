@@ -59,6 +59,8 @@ pub const FIELDS: &[Field] = &[
     Field { key: Cow::Borrowed("Strength"), write: write_strength, read: read_strength, accepts: accept::int, owner: Some(owner::<Caravan>) },
     Field { key: Cow::Borrowed("DespawnDelay"), write: write_despawn_delay, read: read_despawn_delay, accepts: accept::int, owner: Some(owner::<crate::despawn_delay::DespawnDelay>) },
     Field { key: Cow::Borrowed("Age"), write: write_age, read: read_age, accepts: accept::int, owner: Some(owner::<GrowAt>) },
+    Field { key: Cow::Borrowed("Age"), write: write_frog_age, read: read_frog_age, accepts: accept::int, owner: Some(owner::<crate::behaviours::tadpole_age::FrogAt>) },
+    Field { key: Cow::Borrowed("AgeLocked"), write: write_age_locked, read: read_age_locked, accepts: byte, owner: Some(owner::<crate::behaviours::tadpole_age::FrogAt>) },
     Field { key: Cow::Borrowed("AttachFace"), write: write_face, read: read_face, accepts: byte, owner: Some(owner::<Peek>) },
     Field { key: Cow::Borrowed("Color"), write: write_color, read: read_color, accepts: byte, owner: Some(owner::<Peek>) },
     Field { key: Cow::Borrowed("Peek"), write: write_peek, read: read_peek, accepts: byte, owner: Some(owner::<Peek>) },
@@ -386,6 +388,17 @@ fn write_age(w: &World, e: Entity, c: &mut Compound) {
         let left = w.get::<crate::age_lock::AgeLocked>(e).map_or_else(|| g.0.saturating_sub(now_of(w, e)), |l| l.0);
         c.insert("Age".into(), Tag::Int(-i32::try_from(left).unwrap_or(i32::MAX)));
     }
+}
+
+/// `Age` of a tadpole (`Tadpole.addAdditionalSaveData`): the ticks since its birth, or the frozen age while locked (`tadpole_age`).
+fn write_frog_age(w: &World, e: Entity, c: &mut Compound) {
+    c.insert("Age".into(), Tag::Int(crate::behaviours::tadpole_age::age_of(w, e)));
+}
+
+fn read_frog_age(w: &mut World, e: Entity, t: &Tag) -> bool {
+    let Tag::Int(v) = t else { return false };
+    crate::behaviours::tadpole_age::set_age(w, e, *v);
+    true
 }
 
 /// The keys whose presence poses `GrowAt` on an adult (`nbt::register_creators`): a baby made by `/summon` or `/data merge`.

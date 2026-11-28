@@ -64,7 +64,14 @@ struct Armed(u64, Inst);
 /// The creature has played a sound once: its counter then restarts at `-interval`, not at 0 as in a new creature.
 #[derive(Component, Clone, Copy)]
 struct Played;
+/// `Mob.isAlive`: a creature with health above 0 and no held death (`Dying`).
+fn alive(w: &World, e: Entity) -> bool {
+    w.get::<Health>(e).is_some_and(|h| h.0 > 0.0) && w.get::<Dying>(e).is_none()
+}
 fn arm(w: &mut World, e: Entity, inst: Inst) {
+    if !alive(w, e) {
+        return;
+    }
     let now = now_of(w, e);
     if w.get::<Armed>(e).is_some_and(|a| a.0 > now) {
         return;
@@ -112,6 +119,11 @@ pub fn reset_on_hurt(w: &mut World, e: Entity) {
     arm_at(w, e, at, Due::Goal(inst.slot));
 }
 fn start(w: &mut World, e: Entity, inst: Inst) {
+    // A dead creature plays nothing and draws nothing (`Mob.baseTick` tests `isAlive` first).
+    if !alive(w, e) {
+        w.resource_mut::<Requests>().0.push(Req::End(e, inst.slot));
+        return;
+    }
     // A timer of before a hurt: the deadline is later now.
     if w.get::<Armed>(e).is_some_and(|a| a.0 > now_of(w, e)) {
         w.resource_mut::<Requests>().0.push(Req::End(e, inst.slot));
