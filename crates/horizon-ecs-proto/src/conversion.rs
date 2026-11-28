@@ -190,6 +190,10 @@ fn copy_common(w: &mut World, e: Entity, n: Entity) {
     if w.get::<NoGravity>(e).is_some() {
         w.entity_mut(n).insert(NoGravity);
     }
+    // `ConversionType.convert`: `setNoAi(source.isNoAi())`.
+    if w.get::<crate::dragon::flight::NoAi>(e).is_some() {
+        w.entity_mut(n).insert(crate::dragon::flight::NoAi);
+    }
     if w.get::<Invulnerable>(e).is_some() {
         w.entity_mut(n).insert(Invulnerable);
     }

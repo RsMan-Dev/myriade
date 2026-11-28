@@ -228,4 +228,35 @@ mod tests {
         }
         assert!(h.world.get_entity(e).is_err(), "the zombie villager is still there");
     }
+
+    /// The trade registries of the vanilla data, as the host installs them (`TradeData`): the professions' names need them.
+    fn trade_data(h: &mut Herd) {
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").expect("HORIZON_TEST_RESOURCES"));
+        let items = h.world.resource::<Level>().mw.0.items.expect("items");
+        let defaults = horizon_world::item_defaults::read(&root).expect("item defaults");
+        let enchantments: &'static horizon_items::enchant::Enchantments = Box::leak(Box::new(horizon_items::enchant::Enchantments::load(&root, &defaults).expect("enchantments")));
+        let trades = myriade_engine_lib::merchant::Trades::load(&root, &horizon_world::loot::PackOverlay::NONE);
+        h.world.insert_resource(crate::behaviours::trade_offers::TradeData { trades, items, enchantments, seed: 0x5EED, sequences: Default::default() });
+    }
+
+    /// A cured armorer under NoAI is an armorer 400 ticks later: no brain runs, the profession is kept (`finishConversion`).
+    #[test]
+    fn a_cured_armorer_stays_an_armorer() {
+        let Some((mut h, e)) = world() else {
+            eprintln!("skipped: HORIZON_TEST_RESOURCES unset");
+            return;
+        };
+        trade_data(&mut h);
+        h.world.entity_mut(e).insert((crate::bridge::sync_a::ZombieVillagerData([2, 1, 1]), crate::dragon::flight::NoAi));
+        let mut patch = Compound::new();
+        patch.insert("ConversionTime".into(), Tag::Int(20));
+        assert!(crate::nbt::merge(&mut h.world, e, &patch));
+        assert!(crate::nbt_fields::creatures::carried_villager(&h.world, e).is_some(), "carried profession unreadable");
+        for _ in 0..400 {
+            h.tick();
+        }
+        let profs: Vec<u8> = h.world.query::<&crate::behaviours::trade_offers::Merchant>().iter(&h.world).map(|m| m.profession).collect();
+        let names: Vec<String> = profs.iter().map(|&p| crate::behaviours::trade_offers::profession_name(&h.world, p)).collect();
+        assert!(names.iter().any(|n| n == "minecraft:armorer"), "professions {profs:?} named {names:?}");
+    }
 }
