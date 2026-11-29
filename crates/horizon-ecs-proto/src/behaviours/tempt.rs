@@ -451,13 +451,59 @@ mod herd_tests {
         assert!(p.y == 1.0 && (p.x - 0.5).hypot(p.z - 0.5) < 0.01, "the idle animal moved out of the barrier: {p:?}");
         assert!(hp < 10.0, "the barrier did not suffocate the idle animal: {hp}");
     }
+    /// A stroll asked from inside the barrier floor (the attempt forced, as `RandomStrollGoal.trigger` does): the spot is
+    /// raised above the solid it is in (`LandRandomPos.getPos` then `movePosUpOutOfSolid`) and the animal walks out onto it.
+    #[test]
+    fn a_stroll_from_inside_a_barrier_walks_out_onto_it() {
+        let mut h = Herd::with_slab_awake(20, false, false);
+        for x in -8..=8 {
+            for z in -8..=8 {
+                h.set_block(x, 1, z, "minecraft:barrier");
+            }
+        }
+        let sp = *species_table().0.iter().find(|s| s.name == "minecraft:ocelot").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 7);
+        h.world.get_mut::<Pos>(e).unwrap().0.y = 1.0;
+        for _ in 0..4 {
+            h.tick();
+        }
+        crate::behaviours::stroll::trigger(&mut h.world, e);
+        for _ in 0..40 {
+            h.tick();
+        }
+        assert!(h.world.get::<Pos>(e).unwrap().0.y >= 2.0, "the stroll did not walk out of the barrier: {:?}", h.world.get::<Pos>(e).map(|p| p.0));
+    }
+    /// An ocelot five blocks from a player who does not tempt it, placed inside the barrier floor: nothing in its goals moves it
+    /// before its stroll is due (the look does not block the walk: its flag is LOOK alone), and the barrier suffocates it.
+    #[test]
+    fn an_animal_five_blocks_from_a_player_in_a_barrier_waits_for_its_stroll() {
+        let mut h = Herd::with_slab_awake(20, false, false);
+        for x in -8..=8 {
+            for z in -8..=8 {
+                h.set_block(x, 1, z, "minecraft:barrier");
+            }
+        }
+        let sp = *species_table().0.iter().find(|s| s.name == "minecraft:ocelot").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 5.5, 0.5, 7);
+        h.world.get_mut::<Pos>(e).unwrap().0.y = 1.0;
+        for _ in 0..20 {
+            h.tick();
+        }
+        h.world.resource_mut::<Online>().set(Player { id: 1, x: 0.5, y: 1.0, z: 0.5, yaw: 0.0, pitch: 0.0, ..Default::default() });
+        for _ in 0..80 {
+            h.tick();
+        }
+        let p = h.world.get::<Pos>(e).unwrap().0;
+        assert!(p.y == 1.0 && (p.x - 5.5).abs() < 0.01, "moved before its stroll was due: {p:?}");
+    }
     /// The same barrier floor with the player turned ninety degrees. The animals inside the floor have no line of sight to the
     /// player (their eye is in a full block, as `VoxelShape.clip` has it), so the avoid goal does not start: by the jar they stay
-    /// where they are and suffocate. The others run. Uncertain: the vanilla height of the six at the start was not measured.
+    /// where they are and suffocate. The others run. An animal may also walk out on its own stroll (1 in 120 per ask, as the jar
+    /// draws it, with no hit needed since the stroll arms on no hit): it stands at y 2.0. Uncertain: the vanilla height of the six at the start was not measured.
     #[test]
     fn animals_placed_in_a_barrier_floor_run_from_a_turned_player_or_stay_and_suffocate() {
         let r = ring_approach(90.0, true);
-        let bad: Vec<_> = r.iter().filter(|&&(d, y, hp)| !((y == 1.0 && d == 5.0 && hp < 10.0) || d > 5.5)).collect();
+        let bad: Vec<_> = r.iter().filter(|&&(d, y, hp)| !((y == 1.0 && d == 5.0 && hp < 10.0) || (y == 2.0 && d < 5.5) || d > 5.5)).collect();
         assert!(bad.is_empty(), "neither ran nor stayed and suffocated: {r:?}");
     }
 

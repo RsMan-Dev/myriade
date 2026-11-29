@@ -1,7 +1,7 @@
 //! `RandomStrollGoal`: now and then (one chance in `interval` per ask, one ask every 2 ticks) walk to a random spot.
 //! The attempt is a deadline of the wheel; the spot is the kernel's `pick_spot`.
 use super::*;
-use crate::rules::{spear_use::halved_use, stroll as rules};
+use crate::rules::spear_use::halved_use;
 use crate::{cow::*, goals::*};
 
 #[derive(Clone, Copy, Debug)]
@@ -69,24 +69,13 @@ pub fn module_of(w: &World, e: Entity) -> &'static Module {
         &MODULE
     }
 }
-/// `ai::after_hurt`: `noActionTime = 0`: the animal is active for 100 more ticks and its stroll attempt, if none is armed, is armed
-/// (the wait is drawn from a stream of its own: the animal's random belongs to its goals, which the hit must not shift).
+/// `ai::after_hurt`: `noActionTime = 0`: the animal is active for 100 more ticks. No stroll is armed: `RandomStrollGoal.trigger`
+/// is called by Guardian's thorns only (`guardian_thorns.rs`), not by a hit in general.
 fn damaged(w: &mut World, e: Entity, _: Inst, _: &Damaged) {
     let now = crate::cow::now_of(w, e);
-    let Some(uid) = w.get::<Uid>(e).map(|u| u.0) else { return };
     let Some(mut a) = w.get_mut::<ActiveUntil>(e) else { return };
-    if a.0 == u64::MAX {
-        return;
-    }
-    a.0 = a.0.max(now + 100);
-    let Some(mut s) = w.get::<Stroll>(e).copied() else { return };
-    if !s.scheduled && !s.walking {
-        let mut own = Rng(rules::after_hurt_seed(uid, now));
-        w.resource_scope(|w: &mut World, mut wheel: Mut<Wheel>| {
-            let clock = w.resource::<Clock>();
-            crate::cow::arm_stroll(&mut wheel, clock, e, &mut s, &mut own);
-        });
-        *w.get_mut::<Stroll>(e).unwrap() = s;
+    if a.0 != u64::MAX {
+        a.0 = a.0.max(now + 100);
     }
 }
 fn equip(w: &mut World, e: Entity, _: Inst, p: &'static (dyn std::any::Any + Sync)) {
