@@ -431,7 +431,7 @@ pub fn melee_run(
             a.path_target = at;
             a.recalc = 4 + rng.next_int(7);
             a.recalc += far_repath_extra(d2(pos.0, at));
-            go_to(&mut cmd, e, at.x, at.z, a.speed, 5);
+            go_to(&mut cmd, e, at.x, at.y, at.z, a.speed, 5);
         }
         a.until = (a.until - 1).max(0);
         let ready = if a.follow_unseen { clock.0 >= a.next_strike } else { a.until <= 0 };

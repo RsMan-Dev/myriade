@@ -254,7 +254,7 @@ fn breed_run(
         let a = (pp.0.x.floor() as i32, pp.0.z.floor() as i32);
         if a != b.aim || (!following && !asked && d >= 9.0) {
             b.aim = a;
-            go_to(&mut cmd, e, pp.0.x, pp.0.z, data.speed, 3);
+            go_to(&mut cmd, e, pp.0.x, pp.0.y, pp.0.z, data.speed, 3);
         }
         // `BreedGoal` counts `loveTime` once per selector tick (its `tick` runs then): it breeds when the count reaches
         // `reducedTickDelay(60)` and the partner is within 3 blocks, and gives up at 60.

@@ -202,7 +202,7 @@ fn follow_parent_run(
         };
         if clock.of(e) >= f.recalc {
             f.recalc = next_repath(clock.of(e));
-            go_to(&mut cmd, e, pp.0.x, pp.0.z, f.speed, 4);
+            go_to(&mut cmd, e, pp.0.x, pp.0.y, pp.0.z, f.speed, 4);
         }
     }
 }

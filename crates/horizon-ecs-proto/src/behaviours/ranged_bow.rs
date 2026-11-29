@@ -132,7 +132,7 @@ fn bow_run(
             let a = (i.pos.x.floor() as i32, i.pos.z.floor() as i32);
             if a != b.aim || (!following && !asked) {
                 b.aim = a;
-                go_to(&mut cmd, e, i.pos.x, i.pos.z, b.p.speed, 5);
+                go_to(&mut cmd, e, i.pos.x, i.pos.y, i.pos.z, b.p.speed, 5);
             }
             b.strafe_time = -1;
         }

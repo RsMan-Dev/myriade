@@ -1643,14 +1643,14 @@ pub static FINDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::n
 pub static PATH_NODES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(feature = "probes")]
 pub static PATHS_FOUND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub(crate) fn go_to(cmd: &mut Commands, e: Entity, x: f64, z: f64, speed: f64, goal: usize) {
+pub(crate) fn go_to(cmd: &mut Commands, e: Entity, x: f64, y: f64, z: f64, speed: f64, goal: usize) {
     crate::pathsearch::probe!(ASKS[goal].fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     cmd.queue(move |w: &mut World| {
         let e = crate::mount::nav_owner(w, e);
         if let Some(mut s) = w.get_mut::<Stroll>(e) {
             s.tx = x;
             s.tz = z;
-            s.ty = 1;
+            s.ty = y.ifloor();
         }
         if let Some(mut n) = w.get_mut::<Nav>(e) {
             n.speed = speed;

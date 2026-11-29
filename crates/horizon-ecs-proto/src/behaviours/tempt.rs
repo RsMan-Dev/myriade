@@ -285,7 +285,7 @@ fn tempt_run(
             let a = (p.x.floor() as i32, p.z.floor() as i32);
             if a != t.aim || (!following && !asked) {
                 t.aim = a;
-                go_to(&mut cmd, e, p.x, p.z, t.speed, 2);
+                go_to(&mut cmd, e, p.x, p.y, p.z, t.speed, 2);
             }
         }
         // `CatTemptGoal.tick`: an unpicked cat may pick the player (1 in 300), a picked one may let go (1 in 250).
@@ -409,12 +409,66 @@ mod herd_tests {
             })
             .collect()
     }
-    /// The bench (c) as measured in game (6 ocelots in a hollow box of barriers, the player on its floor at (20, 2, 20), holding
-    /// cod, yaw 0): vanilla has all six leave the floor and come to 2.1-2.4 blocks by the tick 80. Crate coordinates are the game
-    /// ones minus (400, 100, 0): stone at y 0, barrier floor at y 1, ceiling at y 4, walls on the four sides.
+    /// The bench (c) as measured in game (6 ocelots in a hollow box of barriers, the player on its floor, holding cod, yaw 0): vanilla
+    /// has all six leave the floor and come to 2.1-2.4 blocks by the tick 80. `floor` is the barrier floor's y: stone under it, the
+    /// ceiling 3 blocks above, walls on the four sides. Returns (y, distance to the player) of the six at the tick 80.
+    fn barrier_box_arrivals(floor: i32) -> Vec<(f64, f64)> {
+        let mut h = Herd::with_slab_awake(20, false, false);
+        for x in 0..=40 {
+            for z in 0..=40 {
+                h.set_block(x, floor - 1, z, "minecraft:stone");
+                // The default level leaves stone ridges at x or z 20 up to y 2: the interior is cleared here.
+                for y in floor..=floor + 3 {
+                    let wall = y == floor || y == floor + 3 || x == 0 || x == 40 || z == 0 || z == 40;
+                    h.set_block(x, y, z, if wall { "minecraft:barrier" } else { "minecraft:air" });
+                }
+            }
+        }
+        let sp = *species_table().0.iter().find(|s| s.name == "minecraft:ocelot").unwrap();
+        let starts = [(25.0, 20.0), (22.5, 24.33), (17.5, 24.33), (15.0, 20.0), (17.5, 15.67), (22.5, 15.67)];
+        let es: Vec<Entity> = starts
+            .iter()
+            .enumerate()
+            .map(|(i, &(x, z))| {
+                let e = spawn_species(&mut h.world, &sp, x, z, 7 + i as u64);
+                // The spawn puts the box at y 1: the box moves with the position, or the ocelot is resolved from y 1 and falls.
+                let dy = f64::from(floor) - h.world.get::<Pos>(e).unwrap().0.y;
+                h.world.get_mut::<Pos>(e).unwrap().0.y += dy;
+                let b = &mut h.world.get_mut::<crate::cow::Bounds>(e).unwrap().0;
+                *b = b.move_by(Vec3::new(0.0, dy, 0.0));
+                e
+            })
+            .collect();
+        for _ in 0..30 {
+            h.tick();
+        }
+        let py = f64::from(floor + 1);
+        h.world.resource_mut::<Online>().set(Player { id: 1, x: 20.0, y: py, z: 20.0, main: crate::items::item_id("minecraft:cod"), off: 0, yaw: 0.0, pitch: 0.0, ..Default::default() });
+        for _ in 0..80 {
+            h.tick();
+        }
+        es.iter()
+            .map(|&e| {
+                let p = h.world.get::<Pos>(e).unwrap().0;
+                (p.y, (p.x - 20.0).hypot(p.z - 20.0))
+            })
+            .collect()
+    }
     #[test]
     fn six_ocelots_in_a_barrier_box_all_come_to_a_still_player() {
-        let mut h = Herd::with_slab_awake(20, false, false);
+        let r = barrier_box_arrivals(1);
+        assert!(r.iter().all(|&(y, d)| y >= 2.0 && d < 2.5), "not all six came out to a still player: {r:?}");
+    }
+    /// The same box with its floor at y 60 (the game's height, not the crate's y 1): the ground under it is the stone at y 59.
+    #[test]
+    fn six_ocelots_in_a_barrier_box_at_sixty_all_come_to_a_still_player() {
+        let r = barrier_box_arrivals(60);
+        assert!(r.iter().all(|&(y, d)| y >= 61.0 && d < 2.5), "not all six came out to a still player at y 60: {r:?}");
+    }
+
+    #[test]
+    fn six_ocelots_in_a_zoned_barrier_box_start_when_the_fish_is_given() {
+        let mut h = Herd::with_slab(20, false, false);
         for x in 0..=40 {
             for z in 0..=40 {
                 h.set_block(x, 0, z, "minecraft:stone");
@@ -436,11 +490,17 @@ mod herd_tests {
                 e
             })
             .collect();
+        h.world.resource_mut::<Online>().set(Player { id: 1, x: 20.0, y: 2.0, z: 20.0, main: 0, off: 0, yaw: 0.0, pitch: 0.0, ..Default::default() });
         for _ in 0..30 {
             h.tick();
         }
         h.world.resource_mut::<Online>().set(Player { id: 1, x: 20.0, y: 2.0, z: 20.0, main: crate::items::item_id("minecraft:cod"), off: 0, yaw: 0.0, pitch: 0.0, ..Default::default() });
-        for _ in 0..80 {
+        for _ in 0..2 {
+            h.tick();
+        }
+        let tempted: Vec<bool> = es.iter().map(|&e| h.world.entity(e).contains::<Tempting>()).collect();
+        assert!(tempted.iter().all(|&t| t), "not all six tempted two ticks after the fish: {tempted:?}");
+        for _ in 0..78 {
             h.tick();
         }
         let r: Vec<(f64, f64)> = es
