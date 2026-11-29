@@ -217,7 +217,7 @@ pub fn verb_capture(s: &mut Session, args: &Value) -> Result<Value, String> {
                 .ok_or("no capture running")?
                 .packets
                 .iter()
-                .map(|p| json!({"tick": p.tick, "id": p.id, "hex": p.hex}))
+                .map(|p| json!({"tick": p.tick, "ms": p.ms, "id": p.id, "hex": p.hex}))
                 .collect();
             Ok(json!({"packets": packets}))
         }

@@ -9,6 +9,7 @@ use horizon_protocol::{
 };
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
+use std::time::Instant;
 
 /// The bot's player: where it is and what the server last said about it.
 #[derive(Clone, Debug, Default)]
@@ -173,12 +174,16 @@ pub struct Capture {
 #[derive(Clone, Debug)]
 pub struct Packet {
     pub tick: u64,
+    /// Milliseconds since the connection, when it arrived.
+    pub ms: u64,
     pub id: i32,
     pub hex: String,
 }
 
 #[derive(Default)]
 pub struct State {
+    /// When the connection was made: the clock of the captured packets (`Packet.ms`).
+    pub joined: Option<Instant>,
     /// The built-in registries from `join`'s `registries` file: entity type names.
     pub registry: Option<Builtin>,
     /// Entity events received since the `entities` verb last read them.
@@ -331,7 +336,8 @@ impl State {
             && (c.filter.is_empty() || c.filter.contains(&id))
         {
             let hex = body.iter().map(|b| format!("{b:02x}")).collect();
-            c.packets.push(Packet { tick: self.tick, id, hex });
+            let ms = self.joined.map_or(0, |t| t.elapsed().as_millis() as u64);
+            c.packets.push(Packet { tick: self.tick, ms, id, hex });
         }
     }
 

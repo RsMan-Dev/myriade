@@ -198,6 +198,7 @@ impl Session {
         let st = State {
             name: name.into(),
             uuid,
+            joined: Some(Instant::now()),
             ..Default::default()
         };
         Self {
