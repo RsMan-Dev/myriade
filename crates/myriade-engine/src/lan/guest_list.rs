@@ -202,7 +202,8 @@ impl GuestList {
                 let Some((out, gone)) = outputs.next() else {
                     continue;
                 };
-                let moved = take_moved && std::mem::take(&mut g.moved);
+                // `ChunkMap.move` rechecks every pair at each position: only the full pass (`track_entities`) clears the flag.
+                let moved = if take_moved { std::mem::take(&mut g.moved) } else { g.moved };
                 (&g.sent_chunks, None, &mut g.tracker, out, gone, moved)
             } else if viewing && tracks_view(g, dimension) {
                 let (Some(out), Some(view)) = (views.next(), g.viewed.views.get_mut(dimension))

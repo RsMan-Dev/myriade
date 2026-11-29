@@ -59,15 +59,17 @@ impl Game<'_> {
         if !self.ecs.is_active() {
             return;
         }
-        // The players whose section changed since their last pairing: a move, a teleport, a join, an arrival from another level.
+        // The players whose section changed since their last pairing (a teleport, a join, an arrival from another level), or who
+        // sent an accepted position: `ChunkMap.move` checks every pair again.
         let mut moved: Vec<([f64; 3], i32)> = Vec::new();
         match self.lan.as_mut() {
             Some(host) => {
                 let dimension = host.hub.config.dimension.clone();
                 host.hub.guests.update_all(|g| {
+                    let accepted = std::mem::take(&mut g.ecs_moved);
                     if !g.placed_in(&dimension) {
                         g.ecs_section = None;
-                    } else if g.ecs_section != Some(section(g.position)) {
+                    } else if accepted || g.ecs_section != Some(section(g.position)) {
                         g.ecs_section = Some(section(g.position));
                         moved.push((g.position, g.view_distance));
                     }

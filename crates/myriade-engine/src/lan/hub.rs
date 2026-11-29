@@ -3400,7 +3400,7 @@ impl Hub {
             outs.iter_mut()
                 .zip(gone.iter_mut())
                 .map(|(out, gone)| (out, recording.then_some(gone))),
-            true,
+            false,
             (dimension, &mut views),
         );
         level.range_percent = Some(self.entity_range_percent);

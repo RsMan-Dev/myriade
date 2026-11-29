@@ -216,6 +216,8 @@ pub struct Guest {
     pub previous_position: [f64; 3],
     /// The section whose surroundings the ECS's tracker last paired for this player; None until its first pass in the level in place.
     pub ecs_section: Option<[i32; 3]>,
+    /// An accepted position since the ECS tracker's last pass (`ChunkMap.move`: every pair is checked again).
+    pub ecs_moved: bool,
     pub yaw: f32,
     pub pitch: f32,
     pub head_yaw: f32,
@@ -731,6 +733,7 @@ impl Guest {
             held_ticket_chunk: None,
             previous_position: position,
             ecs_section: None,
+            ecs_moved: false,
             yaw: 0.0,
             pitch: 0.0,
             head_yaw: 0.0,

@@ -131,7 +131,7 @@ Méthode : `/tick rate 2`, ids de la pierre alignés modulo 4 par des `/summon` 
 | pierre invoquée | sections des invités | ? | lu dans le code, non mesuré : sections des invités suivies avec un tick de retard |
 | pierre lâchée par `/setblock … destroy` | ADD et premier MOVE | V | mesures 141 à 143 : MOVE au tick de l'ADD avant, puis ADD au lacet nul suivi d'une rotation ; jointe après lacet et UUID, MOVE nul et DATA au tick suivant comme vanilla (lot 23). Les décodeurs des mesures 140 à 142 ignoraient les paquets 55 et 57 |
 | pierre invoquée | phase du repos | ? | lu dans le code, non mesuré : phase par Uid pour un objet né dans le step (butin, fusion) |
-| joueur téléporté à 130 blocs | ADD des entités à destination | R | mesure 141 : 262 ms contre 109 à 148 ms (2 à 3 ticks) ; cause supposée de cadence (paquets traités une fois par tick), non tracée |
+| joueur téléporté à 130 blocs | ADD des entités à destination | V | mesure 152 (capture légère, 4 essais par côté) : médiane 105 ms contre 98 ms, même tick ; corrigé par `ChunkMap.move` (toute position acceptée réapparie les entités ECS proches, `moved` lu sans être consommé par `track_changed`) ; les 205 à 262 ms des mesures 141 à 149 venaient de la capture lourde du bot (copie hexadécimale de chaque paquet), qui retardait ses positions et ses acquittements de lots : les ADD et ticks datés après un tp dans 141 et 144 à 149 sont à refaire ; état sans le correctif non mesuré en capture légère |
 | pierre invoquée | coût | ? | non mesuré |
 | tests engine | exécution | ? | non exécutables (cible myriade-engine cassée) ; seule cargo check est vérifiée |
 | console | nsum et list | V | aucune commande perdue sur les 16 essais de la mesure 140 ; aucun DATA en trop (cochon, mouton, vache) |

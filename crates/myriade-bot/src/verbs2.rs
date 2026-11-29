@@ -206,7 +206,8 @@ pub fn verb_capture(s: &mut Session, args: &Value) -> Result<Value, String> {
                 .and_then(Value::as_array)
                 .map(|ids| ids.iter().filter_map(Value::as_i64).map(|i| i as i32).collect())
                 .unwrap_or_default();
-            s.st.capture = Some(Capture { filter, packets: Vec::new() });
+            let light = args.get("light").and_then(Value::as_bool).unwrap_or(false);
+            s.st.capture = Some(Capture { filter, light, packets: Vec::new() });
             Ok(json!({}))
         }
         "stop" => {

@@ -167,6 +167,8 @@ pub struct Pack {
 /// A capture of clientbound packets: only the ids in `filter` (all when empty).
 pub struct Capture {
     pub filter: Vec<i32>,
+    /// Light capture: only id and ms are kept, plus the head of ADD_ENTITY packets (entity id and type).
+    pub light: bool,
     pub packets: Vec<Packet>,
 }
 
@@ -335,7 +337,8 @@ impl State {
         if let Some(c) = self.capture.as_mut()
             && (c.filter.is_empty() || c.filter.contains(&id))
         {
-            let hex = body.iter().map(|b| format!("{b:02x}")).collect();
+            let keep = if c.light { if id == 1 { &body[..body.len().min(24)] } else { &[][..] } } else { body };
+            let hex = keep.iter().map(|b| format!("{b:02x}")).collect();
             let ms = self.joined.map_or(0, |t| t.elapsed().as_millis() as u64);
             c.packets.push(Packet { tick: self.tick, ms, id, hex });
         }

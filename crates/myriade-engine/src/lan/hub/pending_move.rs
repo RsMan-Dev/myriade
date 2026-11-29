@@ -69,6 +69,7 @@ impl Hub {
             g.accept_move(to);
             // ServerChunkCache.move: its pairs are checked again.
             g.moved = true;
+            g.ecs_moved = true;
             let moved = [0, 1, 2].map(|k| g.position[k] - g.previous_position[k]);
             if g.moves.is_empty() {
                 g.moves_from_ground = g.on_ground;
