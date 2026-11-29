@@ -80,11 +80,15 @@ impl Game<'_> {
         let uuid = self.acting_player_uuid();
         // The level leaves the game for the call, as `ecs_with` does; `room` reads the inventory as the game holds it.
         let mut ecs = std::mem::replace(&mut self.ecs, myriade_engine::ecs_bridge::EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         let taken = {
             let mw = self.mob_world_base(&[]);
             let game = &*self;
             ecs.pickup_items(&mw, who, uuid, feet, REACH, &mut |s| game.pickup_room(s))
         };
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
+        }
         self.ecs = ecs;
         for (id, stack, at) in taken {
             let kind = stack.item.clone();

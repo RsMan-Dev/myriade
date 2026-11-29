@@ -17,7 +17,11 @@ impl Game<'_> {
     /// Runs `f` on the level with the mob world lent for the call: the level leaves the game for the call, as `tick_ecs` does.
     pub(in crate::game) fn ecs_with<R>(&mut self, f: impl FnOnce(&mut EcsLevel, &MobWorld<'_>) -> R) -> R {
         let mut ecs = mem::replace(&mut self.ecs, EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         let r = f(&mut ecs, &self.mob_world_base(&[]));
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
+        }
         self.ecs = ecs;
         r
     }

@@ -138,6 +138,7 @@ impl Game<'_> {
         ),
     ) -> Result<()> {
         let mut ecs = std::mem::replace(&mut self.ecs, EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         let mut next_entity = self.next_entity;
         let mut random = self.world.random.clone();
         let spawning = self.spawning_monsters();
@@ -153,6 +154,9 @@ impl Game<'_> {
                 spawning,
             };
             f(heart, w.as_ref(), &mut random, &mut host, &mut events);
+        }
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
         }
         self.ecs = ecs;
         self.next_entity = next_entity;
@@ -226,9 +230,13 @@ impl Game<'_> {
             return;
         }
         let mut ecs = std::mem::replace(&mut self.ecs, EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         {
             let mw = self.mob_world_base(&[]);
             ecs.kill_orphan(&mw, id);
+        }
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
         }
         self.ecs = ecs;
     }

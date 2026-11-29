@@ -9,7 +9,11 @@ impl Game<'_> {
     /// the mob world borrows `self`.
     pub(in crate::game) fn with_ecs<R>(&mut self, f: impl FnOnce(&mut EcsLevel, &MobWorld<'_>) -> R) -> R {
         let mut ecs = std::mem::replace(&mut self.ecs, EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         let out = f(&mut ecs, &self.mob_world_base(&[]));
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
+        }
         self.ecs = ecs;
         out
     }

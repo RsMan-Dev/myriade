@@ -621,6 +621,7 @@ impl Game<'_> {
         let mut region = terrain.region_random(cx, cz);
         let any = region.as_any();
         let mut ecs = std::mem::replace(&mut self.ecs, EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         let mw = self.mob_world_base(&[]);
         // The jar reads the biome through the generation region, whose neighbours are all there; a chunk at the edge of a forced area has
         // none loaded yet, so the generator is asked at the zoomed corner cell.
@@ -635,6 +636,9 @@ impl Game<'_> {
             ecs.spawn_chunk_packs(&mw, cx, cz, r, biome);
         }
         drop(mw);
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
+        }
         self.ecs = ecs;
     }
     /// `DistanceManager.inEntityTickingRange` in an entity-ticking chunk

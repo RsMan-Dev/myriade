@@ -49,7 +49,11 @@ impl Game<'_> {
     /// Lends the level to `f` with the world's view of the game (as `tick_ecs` does), so the view does not borrow `self.ecs`.
     fn ecs_lend<R>(&mut self, f: impl FnOnce(&mut EcsLevel, &MobWorld<'_>) -> R) -> R {
         let mut ecs = std::mem::replace(&mut self.ecs, EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         let r = f(&mut ecs, &self.mob_world_base(&[]));
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
+        }
         self.ecs = ecs;
         r
     }

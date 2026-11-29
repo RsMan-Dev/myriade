@@ -8,6 +8,7 @@ use myriade_engine_lib::items::ItemStack;
 use crate::rules::loot::{death_seed, entity_table, xp_amount};
 use horizon_core::random::{LegacyRandom, RandomSource};
 use horizon_world::loot::{EntityLootParams, LootData, LootEntity, PackOverlay};
+use horizon_items::random_sequences::RandomSequences;
 
 /// The loot tables of the world's resources (loaded once, from `HORIZON_TEST_RESOURCES` in the benches and tests).
 #[derive(Resource)]
@@ -15,6 +16,12 @@ pub struct LootTables(pub std::sync::Arc<LootData>);
 /// The level's random, which a table without a seed of its own is rolled with.
 #[derive(Resource)]
 pub struct LevelRandom(pub LegacyRandom);
+/// The world's named random sequences (`MinecraftServer.getRandomSequence`), lent by the level: a table that names one is rolled with it.
+#[derive(Resource)]
+pub struct LootSequences {
+    pub sequences: RandomSequences,
+    pub world_seed: i64,
+}
 /// What a death is worth in experience (`Mob.getBaseExperienceReward`: `1 + nextInt(3)` for an animal, 5 for a monster).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct XpReward {
@@ -160,6 +167,13 @@ pub fn roll_params(world: &mut World, params: EntityLootParams, seed: i64) -> Ve
     let stacks = world.resource_scope(|world: &mut World, t: Mut<LootTables>| {
         if seed != 0 {
             t.0.roll_entity(&table, &mut LegacyRandom::new(seed), &params)
+        } else if let Some(id) = t.0.random_sequence(&table).map(str::to_owned)
+            && let Some(mut seq) = world.remove_resource::<LootSequences>()
+        {
+            // The table's sequence advances for the next draw of the world, as `getRandomSequence` does.
+            let stacks = t.0.roll_entity(&table, seq.sequences.get(&id, seq.world_seed), &params);
+            world.insert_resource(seq);
+            stacks
         } else {
             let mut r = world.resource_mut::<LevelRandom>();
             t.0.roll_entity(&table, &mut r.0, &params)
@@ -431,4 +445,36 @@ pub fn on_death(world: &mut World, e: Entity) -> Vec<&'static str> {
         crate::orb::award(world, at, amount, &mut r);
     }
     names
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_sequence_of_the_world_is_drawn_and_advanced() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        const SEED: i64 = 12345;
+        const TABLE: &str = "minecraft:entities/cod";
+        let mut world = World::new();
+        world.insert_resource(LootSequences { sequences: RandomSequences::default(), world_seed: SEED });
+        let mut expected = RandomSequences::default();
+        assert!(tables(&mut world));
+        let data = world.resource::<LootTables>().0.clone();
+        let params = EntityLootParams { this: LootEntity::new("minecraft:cod"), damage: None, player: None, luck: 0.0 };
+        for _ in 0..20 {
+            let got = roll(&mut world, "minecraft:cod", false, false, 0);
+            let want: Vec<ItemStack> = data
+                .roll_entity(TABLE, expected.get(TABLE, SEED), &params)
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .map(|s| ItemStack::from_loot(&s))
+                .collect();
+            assert_eq!(got, want);
+        }
+        let mut fresh = RandomSequences::default();
+        assert_ne!(world.resource_mut::<LootSequences>().sequences.get(TABLE, SEED), fresh.get(TABLE, SEED));
+        assert_eq!(world.resource_mut::<LootSequences>().sequences.get(TABLE, SEED), expected.get(TABLE, SEED));
+    }
 }

@@ -118,6 +118,16 @@ impl EcsLevel {
             w.world_mut().insert_resource(policy);
         }
     }
+    /// Lends the world's named random sequences for the deaths' tables that name one (`LootSequences`). Nothing when inert.
+    pub fn lend_sequences(&mut self, s: myriade_engine::random_sequences::RandomSequences, world_seed: i64) {
+        if let Some(w) = self.world_mut() {
+            w.insert_resource(horizon_ecs_proto::loot::LootSequences { sequences: s, world_seed });
+        }
+    }
+    /// Takes back the sequences lent by `lend_sequences`.
+    pub fn take_sequences(&mut self) -> Option<myriade_engine::random_sequences::RandomSequences> {
+        self.world_mut()?.remove_resource::<horizon_ecs_proto::loot::LootSequences>().map(|l| l.sequences)
+    }
     /// The structure starts of chunk `chunk`, pushed when it loads (`[]` when it unloads). Stored without a step.
     pub fn set_chunk_structures(&mut self, chunk: [i32; 2], refs: Vec<ChunkStart>) {
         let mut chunks = self.structures.0.write().unwrap_or_else(std::sync::PoisonError::into_inner);

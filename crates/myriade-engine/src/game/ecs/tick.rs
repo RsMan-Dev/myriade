@@ -33,6 +33,7 @@ impl Game<'_> {
         self.sync_player_facts()?;
         // The level leaves the game for the step and the events: the view of the game borrows it otherwise.
         let mut ecs = std::mem::replace(&mut self.ecs, EcsLevel::inert());
+        ecs.lend_sequences(std::mem::take(&mut self.rand_sequences), self.level.seed);
         // The block writes since the last tick (`World::set_with_notification`): what waits on a block wakes to them.
         let writes = std::mem::take(self.world.path_writes.get_or_insert_with(Vec::new));
         if !writes.is_empty() {
@@ -92,6 +93,9 @@ impl Game<'_> {
             |[month, day]| myriade_engine::mobs::finalize::halloween_date(month, day),
         );
         let evs = ecs.step(&self.mob_world_base(&[]));
+        if let Some(s) = ecs.take_sequences() {
+            self.rand_sequences = s;
+        }
         let mut mob = Vec::new();
         let kept = match ecs.world() {
             Some(world) => apply(world, evs, |m| {
