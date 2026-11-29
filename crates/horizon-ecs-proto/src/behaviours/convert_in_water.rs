@@ -229,6 +229,10 @@ fn due(w: &mut World, e: Entity) {
     }
 }
 
+/// `InWaterTime` of a zombie with no count (`convertsInWater` false, so its tracker never ticks): 0 while the eyes are under, else -1.
+pub fn affliction_without_count(w: &World, e: Entity) -> i32 {
+    if eyes_under(w, e) { 0 } else { -1 }
+}
 /// `(InWaterTime, DrownedConversionTime)` of the count in progress, as the tracker saves them (-1: none).
 pub fn saved(w: &World, e: Entity) -> Option<(i32, i32)> {
     let p = w.get::<Soak>(e)?.0;
@@ -240,10 +244,14 @@ pub fn saved(w: &World, e: Entity) -> Option<(i32, i32)> {
         return on(w, e, p.trigger).then_some((1, -1));
     };
     let left = ticks_left(w, e, *s) as i32;
+    // `ConversionTracker` saves its affliction only while the eyes were under at the last tick (`isAfflicted`, the cached `fluidOnEyes`).
+    let under = on(w, e, p.trigger);
     if s.converting {
-        Some((p.soak, (left - 1).max(0)))
-    } else {
+        Some((if under { p.soak } else { -1 }, (left - 1).max(0)))
+    } else if under {
         Some(((p.soak - left).max(0), -1))
+    } else {
+        Some((-1, -1))
     }
 }
 /// `(affliction, conversion)` the tracker saves for a count of trigger `t`: -1 for each when no count runs (`ConversionTracker`). `None` for
@@ -321,6 +329,41 @@ mod tests {
             Some(Tag::Int(v)) => Some(v),
             _ => None,
         }
+    }
+
+    #[test]
+    fn a_zombie_summoned_in_water_saves_no_affliction_before_its_first_tick() {
+        if guard("a_zombie_summoned_in_water_saves_no_affliction_before_its_first_tick") {
+            return;
+        }
+        let mut h = Herd::with_slab_awake(60, true, false);
+        h.set_daylight(false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:zombie").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 61);
+        let mut c = crate::nbt::save(&h.world, e).expect("an NBT");
+        c.insert("NoAI".into(), Tag::Byte(1));
+        c.insert("InWaterTime".into(), Tag::Int(600));
+        c.insert("DrownedConversionTime".into(), Tag::Int(100));
+        crate::nbt::load(&mut h.world, e, &c);
+        assert_eq!(in_water_time(&h, e), Some(-1), "no fluid pass yet: vanilla's fluidOnEyes is empty, so no affliction is saved");
+    }
+
+    #[test]
+    fn a_drowned_under_water_saves_no_count_and_no_affliction_when_out() {
+        if guard("a_drowned_under_water_saves_no_count_and_no_affliction_when_out") {
+            return;
+        }
+        let mut h = Herd::with_slab_awake(60, true, false);
+        h.set_daylight(false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:drowned").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 61);
+        h.world.entity_mut(e).insert(FluidState { in_water: true, eye_in_water: true, ..Default::default() });
+        let t0 = now_of(&h.world, e);
+        run_to(&mut h, e, t0 + 5);
+        assert_eq!(in_water_time(&h, e), Some(0), "convertsInWater is false: the tracker never counts, the eyes under save 0");
+        assert!(!converted(&h, e), "no conversion count for a drowned");
+        h.world.entity_mut(e).insert(FluidState::default());
+        assert_eq!(in_water_time(&h, e), Some(-1), "the eyes out at the last tick: no affliction saved");
     }
 
     #[test]

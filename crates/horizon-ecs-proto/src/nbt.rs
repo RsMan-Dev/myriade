@@ -175,12 +175,15 @@ fn archetype(w: &World, e: Entity) -> Option<&Archetype> {
     w.archetypes().get(id)
 }
 
-/// The field of `key` that applies to `e`. Two that apply to one entity are a mistake of the declarations: a panic.
+/// The field of `key` that applies to `e`. Two that apply to one entity are a mistake of the declarations: a panic, unless one has an
+/// owner and the other none (the owned one takes the key, as in `applicable_indices`).
 fn applicable(w: &World, e: Entity, key: &str) -> Option<Field> {
     let reg = w.get_resource::<NbtFields>()?;
     let arch = archetype(w, e)?;
     let mut found: Option<Field> = None;
-    for &i in reg.keys.get(key)?.iter().filter(|&&i| reg.owns(arch, i)) {
+    let owned: Vec<usize> = reg.keys.get(key)?.iter().copied().filter(|&i| reg.owns(arch, i)).collect();
+    let own = owned.iter().any(|&i| reg.fields[i].1.is_some());
+    for i in owned.into_iter().filter(|&i| !own || reg.fields[i].1.is_some()) {
         assert!(found.is_none(), "NBT key `{key}` has two fields on one entity");
         found = Some(reg.fields[i].0.clone());
     }

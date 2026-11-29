@@ -72,6 +72,7 @@ pub const CREATORS: &[Field] = &[
     Field { key: Cow::Borrowed("TicksFrozen"), write: write_frozen, read: read_frozen, accepts: accept::int, owner: Some(owner::<Frozen>) },
     Field { key: Cow::Borrowed("InLove"), write: write_love, read: read_love, accepts: accept::int, owner: Some(owner::<Love>) },
     Field { key: Cow::Borrowed("InWaterTime"), write: write_in_water, read: read_in_water, accepts: accept::int, owner: Some(owner::<crate::behaviours::convert_in_water::Soak>) },
+    Field { key: Cow::Borrowed("InWaterTime"), write: write_in_water, read: read_in_water, accepts: accept::int, owner: None },
     Field { key: Cow::Borrowed("DrownedConversionTime"), write: write_conversion, read: read_conversion, accepts: accept::int, owner: Some(owner::<crate::behaviours::convert_in_water::Soak>) },
     Field { key: Cow::Borrowed("PersistenceRequired"), write: write_persistent, read: read_persistent, accepts: is_byte, owner: None },
     Field { key: Cow::Borrowed("FromBucket"), write: write_from_bucket, read: read_from_bucket, accepts: is_byte, owner: None },
@@ -301,11 +302,17 @@ fn read_love(w: &mut World, e: Entity, t: &Tag) -> bool {
     true
 }
 
-/// `InWaterTime` / `DrownedConversionTime` (`Zombie`'s conversion tracker): a count in progress, from `convert_in_water::Soaking`.
+/// `InWaterTime` / `DrownedConversionTime` (`Zombie`'s conversion tracker): a count in progress, from `convert_in_water::Soaking`. A zombie
+/// with no count (a Drowned, whose tracker never ticks) saves no affliction (`convert_in_water::affliction_without_count`).
 fn write_in_water(w: &World, e: Entity, c: &mut Compound) {
-    if let Some((soaked, _)) = crate::behaviours::convert_in_water::saved(w, e) {
-        c.insert("InWaterTime".into(), Tag::Int(soaked));
-    }
+    let soaked = match crate::behaviours::convert_in_water::saved(w, e) {
+        Some((soaked, _)) => soaked,
+        None if w.get::<crate::cow::SpeciesId>(e).is_some_and(|id| crate::cow::tags_of_id(*id) & tag::ZOMBIE != 0) => {
+            crate::behaviours::convert_in_water::affliction_without_count(w, e)
+        }
+        None => return,
+    };
+    c.insert("InWaterTime".into(), Tag::Int(soaked));
 }
 fn write_conversion(w: &World, e: Entity, c: &mut Compound) {
     if let Some((_, left)) = crate::behaviours::convert_in_water::saved(w, e) {
