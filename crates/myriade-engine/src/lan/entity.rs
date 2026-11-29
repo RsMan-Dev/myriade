@@ -1050,6 +1050,8 @@ pub struct Entities {
     clock: u32,
     /// The ids paired at each tick modulo 60, visited each 60 ticks of their age (`enroll`, `periodic_due`).
     periodic: Vec<Vec<i32>>,
+    /// The ids changed on a tick their update interval skipped, visited at the next send tick (`tick_changed`), modulo 60.
+    soon: Vec<Vec<i32>>,
     states: slab::ServerEntities,
     /// The level tick, stamped on every entity still in the level.
     tick: u32,
@@ -1254,6 +1256,7 @@ impl Entities {
     fn enroll(&mut self, id: i32) {
         if self.periodic.is_empty() {
             self.periodic = vec![Vec::new(); 60];
+            self.soon = vec![Vec::new(); 60];
         }
         self.periodic[(self.clock as usize + 1) % 60].push(id);
     }
@@ -1267,7 +1270,14 @@ impl Entities {
         let ids = std::mem::take(&mut self.periodic[slot]);
         let kept: Vec<i32> = ids.into_iter().filter(|id| self.states.contains_key(id)).collect();
         self.periodic[slot] = kept.clone();
-        kept
+        let mut due = kept;
+        let soon: Vec<i32> = std::mem::take(&mut self.soon[slot]).into_iter().filter(|id| self.states.contains_key(id)).collect();
+        if !soon.is_empty() {
+            due.extend(soon);
+            due.sort_unstable();
+            due.dedup();
+        }
+        due
     }
 
     pub fn tracks(&self, id: i32) -> bool {
@@ -1707,6 +1717,13 @@ impl Entities {
             // An added entity takes its first pass here too: its join state is the pass 0 of a due tick (vanilla samples it before the entity ticks).
             if added || !(e.idle && !moved && !e.needs_sync && !e.periodic) {
                 s.send_changes(e, riding, self.clock, &mut self.packets);
+                // Changed on a tick its interval skipped: nothing is sent until the next send tick, which visits it (vanilla visits every tick).
+                let rotation = (pack_degrees(e.pitch), pack_degrees(e.yaw));
+                let check = s.tick.wrapping_sub(1);
+                if s.interval != 0 && !check.is_multiple_of(s.interval) && (e.position != s.base || rotation != s.rotation || e.on_ground != s.was_on_ground) {
+                    let next = now + s.interval - check % s.interval;
+                    self.soon[next as usize % 60].push(e.id);
+                }
             } else {
                 s.send_leash(e, &mut self.packets);
             }
@@ -2871,6 +2888,8 @@ mod tests {
         permissions: [u8; 2],
         /// The first client's entities gone, where they were last sent.
         gone: Vec<[f64; 3]>,
+        /// The tick of the next `tick_changed` pass.
+        now: u32,
     }
 
     impl Clients {
@@ -2885,6 +2904,7 @@ mod tests {
                 spectators: [false; 2],
                 permissions: [0; 2],
                 gone: Vec::new(),
+                now: 0,
             }
         }
         fn tick(&mut self, level: &mut Entities, entities: &[&EntityState]) {
@@ -2929,7 +2949,7 @@ mod tests {
             ];
             match changed {
                 Some((changed, gone)) => {
-                    level.tick_changed(0, changed, gone, &Riding::default(), &mut viewers, |_| Some(100))
+                    level.tick_changed(self.now, changed, gone, &Riding::default(), &mut viewers, |_| Some(100))
                 }
                 None => level.tick(entities, &Riding::default(), &mut viewers, |_| Some(100)),
             }
@@ -2976,6 +2996,29 @@ mod tests {
         assert!(!clients.trackers[0].is_tracking(7) && !clients.trackers[1].is_tracking(7));
         assert_eq!(clients.out[0].len(), 1);
         assert_eq!(clients.out[1].len(), 1);
+    }
+
+    /// A move on a tick the update interval skips (a zombie's is 3) goes out on the next send tick, which visits the entity
+    /// (vanilla visits every tick): paired at tick 0, moved at tick 1, sent at tick 3 with nothing else changed.
+    #[test]
+    fn a_move_on_a_skipped_tick_is_sent_on_the_next_send_tick() {
+        let mut level = Entities::default();
+        let mut clients = Clients::new();
+        let e = state(0.0);
+        let none: &[i32] = &[];
+        clients.run(&mut level, &[], Some((&[e.clone()], none)));
+        assert!(!clients.out[0].is_empty());
+        let mut moved = e.clone();
+        moved.position[0] = 0.5;
+        clients.now = 1;
+        clients.run(&mut level, &[], Some((&[moved.clone()], none)));
+        assert!(clients.out[0].is_empty(), "tick 1 is not a send tick for a zombie");
+        clients.now = 3;
+        assert_eq!(level.periodic_due(3), vec![7]);
+        let mut visit = moved.clone();
+        visit.periodic = true;
+        clients.run(&mut level, &[], Some((&[visit], none)));
+        assert!(!clients.out[0].is_empty(), "tick 3 sends the move");
     }
 
     /// ChunkMap checks a pair again only when one side moves: a zombie

@@ -47,13 +47,13 @@ impl Game<'_> {
         let random = random.unwrap_or_else(|| spill::prepare_item_random(velocity));
         let velocity = velocity.unwrap_or(random.velocity);
         let delay = i16::try_from(pickup_delay).unwrap_or(i16::MAX);
-        let id = self.ecs_drop_after(stack, position, velocity, delay);
-        if let Some(id) = id {
+        // `ItemEntity`'s constructor sets the yaw and the UUID before `addFreshEntity`: the join state carries them.
+        let id = self.ecs_drop_unjoined(stack, position, velocity, delay).map(|e| {
+            self.ecs.set_rotation(e, random.yaw, 0.0);
+            let id = self.ecs_link(e);
             self.persist.uuids.insert(id, random.uuid);
-            if let Some(e) = self.ecs.entity_of(id) {
-                self.ecs.set_rotation(e, random.yaw, 0.0);
-            }
-        }
+            self.ecs_joined(e)
+        });
         (id, velocity)
     }
 }

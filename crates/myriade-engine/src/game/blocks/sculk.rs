@@ -1300,7 +1300,7 @@ impl Game<'_> {
             if !self.ecs_warden_fits(bounds) {
                 continue;
             }
-            if self.ecs_with(|ecs, mw| ecs.spawn(mw, "minecraft:warden", spot, None)).is_some() {
+            if self.ecs_spawn("minecraft:warden", spot, None).is_some() {
                 return true;
             }
         }

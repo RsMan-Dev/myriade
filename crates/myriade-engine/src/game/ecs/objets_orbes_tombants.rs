@@ -17,12 +17,17 @@ const REACH: f64 = 1.0;
 
 impl Game<'_> {
     pub(in crate::game) fn ecs_drop_after(&mut self, stack: ItemStack, at: [f64; 3], velocity: [f64; 3], delay: i16) -> Option<u32> {
+        let e = self.ecs_drop_unjoined(stack, at, velocity, delay)?;
+        Some(self.ecs_joined(e))
+    }
+    /// The stack on the ground, not yet noted as joined: the caller sets what the item's constructor sets (rotation, UUID), then joins it.
+    pub(in crate::game) fn ecs_drop_unjoined(&mut self, stack: ItemStack, at: [f64; 3], velocity: [f64; 3], delay: i16) -> Option<Entity> {
         let mut c = Compound::new();
         c.insert("Item".into(), item_to_nbt(&stack));
         c.insert("PickupDelay".into(), Tag::Short(delay));
         let e = self.ecs_with(|ecs, mw| ecs.spawn(mw, ITEM, at, Some(&c)))?;
         self.ecs.set_velocity(e, Vec3::new(velocity[0], velocity[1], velocity[2]));
-        Some(self.ecs_id_of(e))
+        Some(e)
     }
     /// The host's table of what a stack on the ground resists (bit 0: fire, bit 1: explosion), `ItemStack.canBeHurtBy` for the fire and the
     /// blast. It captures the item defaults and the damage catalog, not `self`, so P reads it at every creation of an item.
@@ -45,7 +50,7 @@ impl Game<'_> {
         c.insert("Count".into(), Tag::Int(1));
         let e = self.ecs_with(|ecs, mw| ecs.spawn(mw, ORB, at, Some(&c)))?;
         self.ecs.set_velocity(e, Vec3::new(velocity[0], velocity[1], velocity[2]));
-        Some(self.ecs_id_of(e))
+        Some(self.ecs_joined(e))
     }
     /// `Player.drop` (`Entity.spawnAtLocation` when `hook` is false: a death's scatter). The thrower
     /// is kept on the stack.

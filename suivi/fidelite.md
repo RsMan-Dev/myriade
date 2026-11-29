@@ -127,10 +127,11 @@ Méthode : `/tick rate 2`, ids de la pierre alignés modulo 4 par des `/summon` 
 | pierre invoquée (item) | MOVE initial, MOTION au tick 1 | V | mesure 136 : MOVE initial absent et MOTION en trop au tick 1 corrigés (lots 17a, 19A, commit 2d756e77c2) |
 | pierre invoquée | repos : MOVE au lieu de SYNC | V | mesures 137 et 139 : SYNC absolu par collision verticale (lot 20) ; décalage d'un tick corrigé, console après le tick et entités fraîches appariées (lot 21, commit 2d756e77c2) |
 | pierre invoquée | DATA_ITEM (entrée 8) | V | mesure 140 : entrée 8 envoyée au pairing et renvoyée au premier send_changes, pile nommée comprise (lot 22, commit e2d82beac2) |
-| pierre invoquée | suivi sous tick freeze | ? | à vérifier : gelé avant le lot 18, qui sort le suivi ECS du drapeau running |
+| vache NoAI | `/tp` sous tick freeze | V | mesures 141 et 142 : SYNC à 49 à 98 ms comme vanilla, au lieu d'un MOVE +3 parfois retardé de 3 s ; mise au sol du vivant téléporté, revisite au tick dû suivant (lot 23) |
 | pierre invoquée | sections des invités | ? | lu dans le code, non mesuré : sections des invités suivies avec un tick de retard |
+| pierre lâchée par `/setblock … destroy` | ADD et premier MOVE | V | mesures 141 à 143 : MOVE au tick de l'ADD avant, puis ADD au lacet nul suivi d'une rotation ; jointe après lacet et UUID, MOVE nul et DATA au tick suivant comme vanilla (lot 23). Les décodeurs des mesures 140 à 142 ignoraient les paquets 55 et 57 |
 | pierre invoquée | phase du repos | ? | lu dans le code, non mesuré : phase par Uid pour un objet né dans le step (butin, fusion) |
-| pierre invoquée | ADD d'une entité née dans le step | ? | lu dans le code, non mesuré : ADD un tick plus tard |
+| joueur téléporté à 130 blocs | ADD des entités à destination | R | mesure 141 : 262 ms contre 109 à 148 ms (2 à 3 ticks) ; cause supposée de cadence (paquets traités une fois par tick), non tracée |
 | pierre invoquée | coût | ? | non mesuré |
 | tests engine | exécution | ? | non exécutables (cible myriade-engine cassée) ; seule cargo check est vérifiée |
 | console | nsum et list | V | aucune commande perdue sur les 16 essais de la mesure 140 ; aucun DATA en trop (cochon, mouton, vache) |

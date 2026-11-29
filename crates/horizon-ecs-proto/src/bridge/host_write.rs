@@ -71,6 +71,10 @@ impl EcsWorld {
             if keep[2] { v.z } else { 0.0 },
         );
         goals::set_velocity(w, e, kept);
+        // `TeleportCommand.performTeleport`: a living entity that is not gliding is set on the ground.
+        if w.get::<Health>(e).is_some() && w.get::<crate::gliding::FallFlying>(e).is_none() && let Some(mut c) = w.get_mut::<Contact>(e) {
+            c.on_ground = true;
+        }
         view::mark(w, e);
     }
 

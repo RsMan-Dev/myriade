@@ -63,6 +63,14 @@ fn teleport_motion_keeps_only_the_guarded_axes() {
 }
 
 #[test]
+fn teleport_motion_puts_a_living_entity_on_the_ground() {
+    let (mut h, e) = world_and_cow();
+    h.world_mut().get_mut::<Contact>(e).unwrap().on_ground = false;
+    h.teleport_motion(e, [false, false, false]);
+    assert!(h.world().get::<Contact>(e).unwrap().on_ground, "performTeleport sets the living entity on the ground");
+}
+
+#[test]
 fn push_adds_to_the_velocity() {
     let (mut h, e) = world_and_cow();
     goals::set_velocity(h.world_mut(), e, Vec3::new(1.0, 0.0, 0.0));
