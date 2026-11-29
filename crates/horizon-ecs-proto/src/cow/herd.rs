@@ -407,6 +407,7 @@ pub(crate) fn assemble_resources(world: &mut World, level: Level, sleep: bool, p
     crate::nbt::register_creators(world, crate::nbt_fields::creatures::CREATORS);
     crate::nbt::register_creators(world, crate::nbt_fields::living_state::CREATORS);
     crate::nbt::register_creators(world, crate::dispense::CREATORS);
+    crate::nbt::register_absent(world, crate::behaviours::bat_flutter::ABSENT);
     crate::nbt::register_creators(world, crate::behaviours::stew_flower::CREATORS);
     crate::nbt::register_creators(world, crate::credit::CREATORS);
     // Every species, then the passive types, then the sorts with a constructor (which replaces the species' recipe of their id).

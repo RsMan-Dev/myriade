@@ -375,6 +375,7 @@ impl EcsWorld {
                 }
                 // `finalizeSpawn`: the variant of a species that draws one, by the biome of the place (one biome here, as `Spawner` has).
                 None => {
+                    absent_before_finalize(w, e, reason);
                     // `Entity.<init>`: the creature is born with a uuid (`Mth.createInsecureUUID`), here from a stream of its own.
                     let mut u = horizon_core::random::LegacyRandom::new((seed as i64) ^ 0x5DEE_CE66_D1CE_4E5B);
                     let (hi, lo) = { use horizon_core::random::RandomSource; (u.next_long(), u.next_long()) };
@@ -758,5 +759,12 @@ impl EcsWorld {
     fn chunk_entities(&mut self, cx: i32, cz: i32) -> Vec<Entity> {
         let mut q = self.world.query_filtered::<(Entity, &Pos), (With<Saved>, Allow<Disabled>)>();
         q.iter(&self.world).filter(|(_, p)| chunk_of(p.0) == (cx, cz)).map(|(e, _)| e).collect()
+    }
+}
+
+/// `SummonCommand.createEntity` loads `{id}` (absent keys read their defaults) before `finalizeSpawn`; an egg or a natural birth does not.
+pub(crate) fn absent_before_finalize(w: &mut World, e: Entity, reason: crate::spawn_reason::SpawnReason) {
+    if reason == crate::spawn_reason::SpawnReason::Command {
+        crate::nbt::apply_absent(w, e, None);
     }
 }

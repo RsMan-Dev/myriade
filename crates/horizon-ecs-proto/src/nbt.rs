@@ -103,6 +103,8 @@ pub struct NbtFields {
     keys: BTreeMap<String, Vec<usize>>,
     /// The creators (`register_creators`): never applicable, only used to give a free key back to its component.
     creators: Vec<Field>,
+    /// The absent defaults (`register_absent`): the key, the owner, and what a full load does when the key is missing.
+    absent: Vec<(&'static str, ComponentId, fn(&mut World, Entity))>,
     cache: Mutex<HashMap<ArchetypeId, Arc<[usize]>>>,
 }
 
@@ -121,6 +123,25 @@ impl NbtFields {
             return None;
         }
         Some(first)
+    }
+}
+
+/// A default that a full load (`load`: a summon, a file) applies when its key is absent, as vanilla reads `getXOr(key, default)`. `reset`
+/// runs for an entity that has `owner`. A `data merge` reads only the keys given, so it does not apply it.
+#[derive(Clone, Copy)]
+pub struct Absent {
+    pub key: &'static str,
+    pub owner: fn(&mut World) -> ComponentId,
+    pub reset: fn(&mut World, Entity),
+}
+
+/// Declares the absent defaults of `list` (see `Absent`).
+pub fn register_absent(w: &mut World, list: &[Absent]) {
+    w.init_resource::<NbtFields>();
+    let ids: Vec<ComponentId> = list.iter().map(|a| (a.owner)(w)).collect();
+    let mut reg = w.resource_mut::<NbtFields>();
+    for (a, id) in list.iter().zip(ids) {
+        reg.absent.push((a.key, id, a.reset));
     }
 }
 
@@ -272,6 +293,18 @@ pub fn get(w: &World, e: Entity, key: &str) -> Option<Tag> {
 
 /// Distributes `c` over the entity in declaration order: the keys an applicable field declares go to it (a refused one is ignored, never
 /// kept free), the other keys become the free keys, exactly. Returns the refused keys and the free keys whose value changed.
+/// The absent defaults of the entity's owners whose key is missing from `c`; with `None` (a creature made without NBT, as `SummonCommand`
+/// finalizes it), all of them.
+pub fn apply_absent(w: &mut World, e: Entity, c: Option<&Compound>) {
+    let resets: Vec<fn(&mut World, Entity)> = match w.get_resource::<NbtFields>() {
+        Some(reg) => reg.absent.iter().filter(|(k, id, _)| w.get_entity(e).is_ok_and(|r| r.contains_id(*id)) && c.is_none_or(|c| c.get(&JavaString::from(*k)).is_none())).map(|(_, _, r)| *r).collect(),
+        None => Vec::new(),
+    };
+    for reset in resets {
+        reset(w, e);
+    }
+}
+
 fn distribute(w: &mut World, e: Entity, c: &Compound) -> (usize, Vec<String>) {
     let idx = applicable_indices(w, e);
     let fields: Vec<Field> = w.get_resource::<NbtFields>().map_or_else(Vec::new, |reg| idx.iter().map(|&i| reg.fields[i].0.clone()).collect());
@@ -328,6 +361,7 @@ fn send(w: &mut World, e: Entity, keys: Vec<String>) {
 pub fn load(w: &mut World, e: Entity, c: &Compound) -> Option<usize> {
     if w.get::<Saved>(e).is_none() { return None; }
     let (refused, changed) = distribute(w, e, c);
+    apply_absent(w, e, Some(c));
     crate::nbt_fields::common::load_pick_up(w, e, c);
     crate::attr_mod::apply_load(w, e);
     crate::bridge::leash_save::load(w, e, c);

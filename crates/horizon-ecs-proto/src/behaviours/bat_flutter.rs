@@ -44,6 +44,14 @@ fn equip(w: &mut World, e: Entity, _: Inst, _: &'static (dyn std::any::Any + Syn
     perch(w, e);
     w.entity_mut(e).insert(Flutter::default());
 }
+/// `Bat.readAdditionalSaveData`: `BatFlags` absent reads as 0, so a loaded bat is not resting (the constructor's `setResting(true)` is undone).
+pub fn absent_flags(w: &mut World, e: Entity) {
+    if w.get::<Hanging>(e).is_some() {
+        take_off(w, e);
+    }
+}
+/// The absent defaults of this module (`nbt::register_absent`).
+pub const ABSENT: &[crate::nbt::Absent] = &[crate::nbt::Absent { key: "BatFlags", owner: crate::nbt::owner::<Flutter>, reset: absent_flags }];
 /// Hangs from the block above: at rest, asleep (`Bat.tick` of a resting bat), watched for a player within 4 blocks.
 pub fn perch(w: &mut World, e: Entity) {
     let (Some(mut p), Some(b)) = (w.get::<Pos>(e).copied(), w.get::<Body>(e).copied()) else { return };
@@ -303,5 +311,40 @@ mod tests {
         assert!(crate::nbt::merge(&mut h.world, e, &patch));
         let max = crate::bridge::host_read::max_health(&h.world, e).expect("a maximum");
         assert_eq!(h.world.get::<crate::cow::Health>(e).unwrap().0, max, "health read above the maximum");
+    }
+
+    /// A summoned bat without `BatFlags` is flying at its first tick (a full load reads the absent key as 0); a natural bat hangs.
+    #[test]
+    fn a_summoned_bat_without_batflags_is_flying_and_a_natural_one_hangs() {
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        let table = h.world.resource::<crate::cow::SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:bat").unwrap();
+        let (c, _) = horizon_core::nbt::parse_snbt(r#"{id:"minecraft:bat",Pos:[0.5d,10d,0.5d]}"#).unwrap();
+        let horizon_core::nbt::Tag::Compound(c) = c else { panic!("a compound") };
+        let summoned = crate::nbt::restore(&mut h.world, &c).expect("the summoned bat");
+        h.tick();
+        let saved = crate::nbt::save(&h.world, summoned).expect("saved");
+        assert_eq!(saved.get(&horizon_core::nbt::JavaString::from("BatFlags")), Some(&horizon_core::nbt::Tag::Byte(0)), "BatFlags of the summon");
+        let natural = crate::spawning::born(&mut h.world, &sp, [4.5, 10.0, 4.5], 37, f64::MAX);
+        assert!(h.world.get::<Hanging>(natural).is_some(), "a natural bat hangs");
+    }
+
+    /// `/summon bat` (`SummonCommand`: no NBT, reason Command) is flying at its first tick; an egg or a natural birth hangs.
+    #[test]
+    fn a_command_summon_is_flying_and_an_egg_or_natural_bat_hangs() {
+        use crate::spawn_reason::SpawnReason;
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        let table = h.world.resource::<crate::cow::SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:bat").unwrap();
+        let summoned = crate::cow::spawn_species(&mut h.world, &sp, 0.5, 0.5, 37);
+        crate::bridge::host::absent_before_finalize(&mut h.world, summoned, SpawnReason::Command);
+        h.tick();
+        let saved = crate::nbt::save(&h.world, summoned).expect("saved");
+        assert_eq!(saved.get(&horizon_core::nbt::JavaString::from("BatFlags")), Some(&horizon_core::nbt::Tag::Byte(0)), "BatFlags of the command summon");
+        let egg = crate::cow::spawn_species(&mut h.world, &sp, 2.5, 0.5, 38);
+        crate::bridge::host::absent_before_finalize(&mut h.world, egg, SpawnReason::SpawnItemUse);
+        assert!(h.world.get::<Hanging>(egg).is_some(), "an egg's bat hangs");
+        let natural = crate::spawning::born(&mut h.world, &sp, [4.5, 10.0, 4.5], 37, f64::MAX);
+        assert!(h.world.get::<Hanging>(natural).is_some(), "a natural bat hangs");
     }
 }
