@@ -85,7 +85,7 @@ pub fn eat_and_digest(w: &mut World, e: Entity, items: &Items) {
 
 /// Mange un objet si la réserve est sous 12 (`hungry`), puis rend si le villageois peut se reproduire (il est alors volontaire).
 pub fn make_willing(w: &mut World, e: Entity, items: &Items) -> bool {
-    if stock::wants_more(w, e, items) {
+    if w.get::<Food>(e).map_or(0, |f| f.0) < stock::WANT {
         if let Some(name) = take_food(w, e, items) {
             let p = food_points(items, &name);
             let food = w.get::<Food>(e).map_or(0, |f| f.0);

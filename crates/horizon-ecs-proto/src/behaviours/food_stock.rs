@@ -55,15 +55,44 @@ pub fn level(w: &World, e: Entity, items: &Items) -> i32 {
 pub fn can_breed(w: &World, e: Entity, items: &Items) -> bool {
     rule::can_breed(level(w, e, items))
 }
+/// `Villager.wantsMoreFood` / `hasExcessFood` (jar): they count the inventory's points only, not `foodLevel`.
+fn stock_points(w: &World, e: Entity, items: &Items) -> i32 {
+    w.get::<Stock>(e).map_or(0, |s| inv::points(items, s))
+}
 pub fn wants_more(w: &World, e: Entity, items: &Items) -> bool {
-    rule::wants_more(level(w, e, items))
+    rule::wants_more(stock_points(w, e, items))
 }
 pub fn has_excess(w: &World, e: Entity, items: &Items) -> bool {
-    rule::has_excess(level(w, e, items))
+    rule::has_excess(stock_points(w, e, items))
 }
 /// `eatAndDigest` : digère une part de la réserve.
 pub fn digest(w: &mut World, e: Entity) {
     if let Some(mut f) = w.get_mut::<Food>(e) {
         f.0 = rule::digested(f.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cow::{spawn_species, Herd, SpeciesTable};
+
+    /// `wantsMoreFood` and `hasExcessFood` (jar) read the inventory alone: 8 points of bread with `foodLevel` 12 want more, 24 eaten
+    /// points without bread are no excess.
+    #[test]
+    fn the_want_and_the_excess_count_the_inventory_not_the_eaten_food() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        let mut h = Herd::with_slab_awake(60, true, false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:villager").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 1);
+        let items = items(&h.world).clone();
+        h.world.entity_mut(e).insert((Food(12), Stock(vec![("minecraft:bread".to_string(), 2)])));
+        assert!(wants_more(&h.world, e, &items));
+        h.world.entity_mut(e).insert(Food(24));
+        h.world.entity_mut(e).remove::<Stock>();
+        assert!(!has_excess(&h.world, e, &items));
+        assert!(wants_more(&h.world, e, &items));
     }
 }
