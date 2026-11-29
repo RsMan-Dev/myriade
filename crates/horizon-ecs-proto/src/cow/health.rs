@@ -588,7 +588,7 @@ pub(crate) fn apply_damage<const LATE: bool>(
     intakes: Query<&Intake>,
     flags: Query<(), With<crate::invulnerable::Invulnerable>>,
     // The limit is 16 parameters: the new read-only queries go in this group.
-    (windows, mut links, netids, raiders, dead, hanging): (Query<&InvulnerableUntil>, Query<&mut crate::damage_link::DamageLink>, Query<&crate::bridge::ids::NetId>, Query<&crate::raids::Raider>, Query<(), crate::tear_down::Dead>, Query<(), With<crate::behaviours::bat_flutter::Hanging>>),
+    (windows, mut links, netids, raiders, dead, hanging, freeze_extra): (Query<&InvulnerableUntil>, Query<&mut crate::damage_link::DamageLink>, Query<&crate::bridge::ids::NetId>, Query<&crate::raids::Raider>, Query<(), crate::tear_down::Dead>, Query<(), With<crate::behaviours::bat_flutter::Hanging>>, Query<(), With<crate::effects::FreezeHurtsExtra>>),
     mut commands: Commands,
 ) {
     // The causes of the previous step were read by the goals (they run after this system in the chain).
@@ -644,17 +644,19 @@ pub(crate) fn apply_damage<const LATE: bool>(
             let (by, direct, cause) = (hit.by, hit.direct, hit.cause);
             commands.queue(move |w: &mut World| crate::behaviours::guardian_thorns::blow(w, e, by, direct, cause));
         }
+        // `LivingEntity.hurtServer`: a freeze hit on a creature of `freeze_hurts_extra_types` is five times the damage.
+        let amount = if hit.cause == Cause::Freeze && freeze_extra.contains(e) { hit.amount * 5.0 } else { hit.amount };
         let now = clock.of(e);
         let cooldown = now < hurt.at + 10 && hurt.at != 0 && !immune.is_some_and(|i| i.has(NO_HURT_COOLDOWN));
         let mut applied = if cooldown {
-            if hit.amount <= hurt.last {
+            if amount <= hurt.last {
                 let who = hit.by;
                 commands.queue(move |w: &mut World| crate::behaviours::ender_teleport::refused(w, e, who));
                 continue;
             }
-            hit.amount - hurt.last
+            amount - hurt.last
         } else {
-            hit.amount
+            amount
         };
         // `LivingEntity.getDamageAfterArmorAbsorb`: what the worn armor stops, unless the hurt is in `#bypasses_armor`.
         if crate::equipment::armor_applies(hit.cause) {
@@ -929,13 +931,48 @@ pub(crate) fn hazard_tick(
             }
             frozen.0 = (frozen.0 + 1).min(140);
             commands.queue(move |w: &mut World| crate::bridge::view::mark(w, e));
+            commands.queue(move |w: &mut World| frost_speed(w, e));
             if frozen.0 >= 140 && now % 40 == 0 {
                 queue.add(e, 1.0, Cause::Freeze);
             }
         } else if frozen.0 > 0 {
             frozen.0 = (frozen.0 - 2).max(0);
             commands.queue(move |w: &mut World| crate::bridge::view::mark(w, e));
+            commands.queue(move |w: &mut World| frost_speed(w, e));
         }
+    }
+}
+
+/// The modifier id of the frost's slowing (`LivingEntity.tryAddFrost`), a transient one on `movement_speed`.
+const FROST_ID: &str = "minecraft:powder_snow";
+
+/// `LivingEntity.removeFrost` and `tryAddFrost`: a frozen creature on a block (not air) is slowed by 0.05 at most, in proportion to its
+/// frost (up to 140 ticks); the modifier goes when it thaws. Read each tick the frost changes, nothing kept per entity.
+fn frost_speed(w: &mut World, e: Entity) {
+    let frozen = w.get::<Frozen>(e).map_or(0, |f| f.0);
+    let standing = frozen > 0
+        && match (w.get::<Pos>(e).map(|p| p.0), w.get::<Bounds>(e).map(|b| b.0), w.get_resource::<Level>()) {
+            (Some(p), Some(b), Some(level)) => {
+                let at = super::travel::ground_block(level, p, b);
+                !level.mw.0.facts.is_air(level.mw.0.world.block(at.x, at.y, at.z))
+            }
+            _ => false,
+        };
+    let before = w.get::<crate::attr_mod::AttrMods>(e).cloned().unwrap_or_default();
+    let mut list = before.clone();
+    if let Some(x) = list.0.iter_mut().find(|x| x.0 == "movement_speed") {
+        x.2.retain(|m| m.id != FROST_ID);
+    }
+    if standing {
+        let m = crate::attr_mod::Modifier { id: FROST_ID.to_owned(), amount: f64::from(-0.05_f32 * frozen.min(140) as f32 / 140.0), operation: crate::attr_mod::Operation::AddValue, permanent: false };
+        match list.0.iter_mut().find(|x| x.0 == "movement_speed") {
+            Some(x) => x.2.push(m),
+            None => list.0.push(("movement_speed".to_owned(), f64::NAN, vec![m])),
+        }
+    }
+    if list != before {
+        w.entity_mut(e).insert(list);
+        crate::attr_mod::touched(w, e, "movement_speed");
     }
 }
 
@@ -947,5 +984,6 @@ pub(crate) fn thaw(mut q: Query<(Entity, &mut Frozen), (With<Thawing>, Without<H
             commands.entity(e).remove::<Thawing>();
         }
         commands.queue(move |w: &mut World| crate::bridge::view::mark(w, e));
+        commands.queue(move |w: &mut World| frost_speed(w, e));
     }
 }

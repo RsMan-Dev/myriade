@@ -135,7 +135,7 @@ pub fn insert_resources(w: &mut World) {
 }
 
 pub fn register(s: &mut bevy_ecs::schedule::Schedule) {
-    s.add_systems((moved_effects.after(crate::cow::reindex), powder_still.after(moved_effects), living_lava));
+    s.add_systems((moved_effects.after(crate::cow::reindex), powder_still.after(moved_effects), living_lava, powder_placed.after(crate::cow::reindex)));
 }
 
 /// `LivingEntity.baseTick`: a creature standing in lava (not fire immune) is hit for 4 and set on fire for 300 ticks, each tick; the
@@ -362,6 +362,18 @@ fn soak_due(w: &mut World, e: Entity) {
     w.resource_scope(|w, mut dmg: Mut<DamageQueue>| apply(&Found { stuck: 0, berry: false, pricks: false, powder: None, ..f }, e, true, due, &mut dmg, &mut Commands::new(&mut queue, w)));
     queue.apply(w);
     crate::cow::after(w, e, SOAK_PERIOD, soak_due);
+}
+
+/// A creature that stays still while the snow under it is placed or removed (`cow::reindex` writes the events, read the tick after): its
+/// markers follow, as `moved_effects` sets them for a move.
+fn powder_placed(events: Res<crate::goals::Events>, mut commands: Commands) {
+    for e in events.entered_powder_snow.iter() {
+        commands.entity(e).insert((WasInPowder, InPowderSnow));
+    }
+    for e in events.left_powder_snow.iter() {
+        commands.entity(e).remove::<InPowderSnow>();
+        commands.queue(move |w: &mut World| crate::cow::after(w, e, 1, forget_powder));
+    }
 }
 
 /// The tick after a creature left powder snow: the memory goes, unless it is back in one by then.

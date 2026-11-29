@@ -127,3 +127,115 @@ fn of_box_kept_matches_reference() {
         }
     }
 }
+
+/// A cow standing at (5.5, 1, 5.5) on the floor, awake, with no hazard around it (the freeze tests set their own).
+fn frozen_cow() -> (Herd, Entity) {
+    let mut herd = Herd::with_hazards_awake(1, 100.0, true, false, 5, true);
+    let e = herd.world.spawn(cow_bundle(5.5, 5.5, 77)).id();
+    herd.world.get_mut::<Pos>(e).unwrap().0.y = 1.0;
+    herd.world.get_mut::<Bounds>(e).unwrap().0 = box_at(Vec3::new(5.5, 1.0, 5.5), species().width, species().height);
+    herd.world.entity_mut(e).insert(ActiveUntil(0));
+    (herd, e)
+}
+
+/// The `movement_speed` modifiers of `e` carry the frost's id.
+fn has_frost(herd: &Herd, e: Entity) -> bool {
+    herd.world.get::<crate::attr_mod::AttrMods>(e).and_then(|m| m.0.iter().find(|x| x.0 == "movement_speed")).is_some_and(|x| x.2.iter().any(|m| m.id == "minecraft:powder_snow"))
+}
+
+/// A cow in powder snow gains one frost a tick and sheds two once out of it: 1, 2, 3, then 1, 0.
+#[test]
+fn a_cow_in_powder_snow_freezes_then_thaws() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let (mut herd, e) = frozen_cow();
+    herd.set_block(5, 1, 5, "minecraft:powder_snow");
+    let frozen = |herd: &Herd| herd.world.get::<Frozen>(e).map(|f| f.0);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        herd.tick();
+        seen.push(frozen(&herd));
+    }
+    herd.set_block(5, 1, 5, "minecraft:air");
+    for _ in 0..2 {
+        herd.tick();
+        seen.push(frozen(&herd));
+    }
+    assert_eq!(seen, [Some(1), Some(2), Some(3), Some(1), Some(0)]);
+}
+
+/// A frozen cow in snow at the tick where the frost is 140 and the clock a multiple of 40 takes one freeze hit of 1.0; the next tick none.
+#[test]
+fn a_full_frost_hits_once_on_the_clock_of_forty() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let (mut herd, e) = frozen_cow();
+    herd.set_block(5, 1, 5, "minecraft:powder_snow");
+    while crate::cow::now_of(&herd.world, e) % 40 != 0 {
+        herd.tick();
+    }
+    let max = species().max_health;
+    herd.world.get_mut::<Frozen>(e).unwrap().0 = 139;
+    herd.tick();
+    assert_eq!(herd.world.get::<Frozen>(e).map(|f| f.0), Some(140));
+    // The forty ticks from here hold one clock of forty: one freeze hit, and no second one.
+    for _ in 0..40 {
+        herd.tick();
+    }
+    assert_eq!(herd.world.get::<Health>(e).map(|h| h.0), Some(max - 1.0));
+}
+
+/// The freeze hit is five times the damage on a creature of `freeze_hurts_extra_types`, one time on any other.
+#[test]
+fn a_freeze_hit_is_five_times_on_a_freeze_hurts_extra_type() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let (mut herd, e) = frozen_cow();
+    let max = species().max_health;
+    herd.world.resource_mut::<DamageQueue>().add(e, 1.0, Cause::Freeze);
+    herd.tick();
+    assert_eq!(herd.world.get::<Health>(e).map(|h| h.0), Some(max - 1.0));
+    herd.world.entity_mut(e).insert(crate::effects::FreezeHurtsExtra);
+    herd.world.get_mut::<HurtAt>(e).unwrap().at = 0;
+    herd.world.get_mut::<HurtAt>(e).unwrap().last = 0.0;
+    herd.world.resource_mut::<DamageQueue>().add(e, 1.0, Cause::Freeze);
+    herd.tick();
+    assert_eq!(herd.world.get::<Health>(e).map(|h| h.0), Some(max - 6.0));
+}
+
+/// A frozen creature on a block is slowed by 0.05 at most (`-0.05 * min(ticks, 140) / 140`): at 70 frost, -0.025; the modifier goes at 0.
+#[test]
+fn frost_slows_a_frozen_cow_and_the_slow_goes_at_zero() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let (mut herd, e) = frozen_cow();
+    herd.world.entity_mut(e).insert((Frozen(72), crate::cow::health::Thawing));
+    herd.tick();
+    assert_eq!(herd.world.get::<Frozen>(e).map(|f| f.0), Some(70));
+    let speed = crate::attr_mod::read(&herd.world, e, "movement_speed", species().speed);
+    assert!((speed - (species().speed - 0.025)).abs() < 1e-6, "{speed}");
+    for _ in 0..40 {
+        herd.tick();
+    }
+    assert_eq!(herd.world.get::<Frozen>(e).map(|f| f.0), Some(0));
+    assert!(!has_frost(&herd, e));
+}
+
+/// A creature that stays still when the snow under it is placed gets its `InPowderSnow` the tick after (`cow::reindex` writes the event).
+#[test]
+fn a_still_cow_gets_powder_snow_placed_under_it() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let (mut herd, e) = frozen_cow();
+    herd.tick();
+    assert!(herd.world.get::<crate::inside_effects::InPowderSnow>(e).is_none());
+    herd.set_block(5, 1, 5, "minecraft:powder_snow");
+    herd.tick();
+    herd.tick();
+    assert!(herd.world.get::<crate::inside_effects::InPowderSnow>(e).is_some());
+}
