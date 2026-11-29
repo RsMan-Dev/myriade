@@ -145,7 +145,11 @@ fn lock_gaze(w: &mut World, a: Entity, b: Entity) {
 /// at the start; each tick it stops when the date is passed or the two can no longer breed, else both look at each other and walk
 /// together, and at less than 5 blocks (squared) from the date on the baby is born.
 fn can_make(w: &mut World, e: Entity, _: &Ctx) -> bool {
-    partner_of(w, e).is_some()
+    breeding_possible(w, e)
+}
+/// `VillagerMakeLove.isBreedingPossible` (`checkExtraStartConditions`): a partner is set and both can breed (food, awake, grown, not resting).
+fn breeding_possible(w: &World, e: Entity) -> bool {
+    partner_of(w, e).is_some_and(|p| crate::brain::behaviours::work_breed::ready(w, e) && crate::brain::behaviours::work_breed::ready(w, p))
 }
 /// Only the villager whose brain holds the behaviour carries the birth (`Mating`); when both chose each other, the first one keeps it.
 fn make_start(w: &mut World, e: Entity, _: &Ctx) {
@@ -206,3 +210,51 @@ pub static MAKE_LOVE: Behaviour = Behaviour {
     stop: make_stop,
     ..Behaviour::DEFAULT
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::behaviours::food_stock::Food;
+    use crate::cow::{spawn_species, Herd, SpeciesTable};
+
+    /// `VillagerMakeLove.breed` (jar): two ready villagers give one baby, and on that tick both parents rest 6000 ticks.
+    #[test]
+    fn two_ready_villagers_give_one_baby_then_parents_rest_6000() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        let mut h = Herd::with_slab_awake(60, true, false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:villager").unwrap();
+        let a = spawn_species(&mut h.world, &sp, 0.5, 0.5, 1);
+        let b = spawn_species(&mut h.world, &sp, 1.5, 0.5, 2);
+        for e in [a, b] {
+            h.world.entity_mut(e).insert(Food(12));
+        }
+        h.world.entity_mut(a).insert(Mating { partner: b, birth: 0 });
+        let items = food_stock::items(&h.world).clone();
+        assert!(birth(&mut h.world, a, &items).is_some(), "both can breed: one baby");
+        let now = now_of(&h.world, a);
+        for e in [a, b] {
+            assert_eq!(h.world.get::<Resting>(e).expect("the parent rests").0 - now, REST);
+        }
+    }
+
+    /// `isBreedingPossible`: a villager with 11 food points refuses to start the love, with 12 it starts.
+    #[test]
+    fn a_villager_with_11_food_points_does_not_start_to_make_love() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        let mut h = Herd::with_slab_awake(60, true, false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:villager").unwrap();
+        let a = spawn_species(&mut h.world, &sp, 0.5, 0.5, 1);
+        let b = spawn_species(&mut h.world, &sp, 1.5, 0.5, 2);
+        for e in [a, b] {
+            h.world.entity_mut(e).insert(Food(12));
+        }
+        set(&mut h.world, a, &BREED_TARGET, MemValue::Who(Who::Entity(b)), None);
+        assert!(breeding_possible(&h.world, a));
+        h.world.entity_mut(b).insert(Food(11));
+        assert!(!breeding_possible(&h.world, a));
+    }
+}

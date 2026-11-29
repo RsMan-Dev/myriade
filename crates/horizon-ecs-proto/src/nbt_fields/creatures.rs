@@ -11,6 +11,7 @@ use crate::goals::{Occupied, OCC_SITTING};
 use crate::behaviours::trade_offers::{profession_name, variant_name, Merchant, UnresolvedProfession, UNRESOLVED};
 use crate::behaviours::do_nothing::{counter, Invulnerable};
 use crate::behaviours::forget_target::LlamaStrength;
+use crate::behaviours::breed::Resting;
 use crate::cow::{arm_at, now_of, Due, GrowAt, TypeName};
 use crate::explosion::{Charged, Fuse};
 use crate::farm::{Egg, Wool};
@@ -59,6 +60,7 @@ pub const FIELDS: &[Field] = &[
     Field { key: Cow::Borrowed("Strength"), write: write_strength, read: read_strength, accepts: accept::int, owner: Some(owner::<Caravan>) },
     Field { key: Cow::Borrowed("DespawnDelay"), write: write_despawn_delay, read: read_despawn_delay, accepts: accept::int, owner: Some(owner::<crate::despawn_delay::DespawnDelay>) },
     Field { key: Cow::Borrowed("Age"), write: write_age, read: read_age, accepts: accept::int, owner: Some(owner::<GrowAt>) },
+    Field { key: Cow::Borrowed("Age"), write: write_rest_age, read: create_age, accepts: accept::int, owner: None },
     Field { key: Cow::Borrowed("Age"), write: write_frog_age, read: read_frog_age, accepts: accept::int, owner: Some(owner::<crate::behaviours::tadpole_age::FrogAt>) },
     Field { key: Cow::Borrowed("AgeLocked"), write: write_age_locked, read: read_age_locked, accepts: byte, owner: Some(owner::<crate::behaviours::tadpole_age::FrogAt>) },
     Field { key: Cow::Borrowed("AttachFace"), write: write_face, read: read_face, accepts: byte, owner: Some(owner::<Peek>) },
@@ -390,6 +392,14 @@ fn write_age(w: &World, e: Entity, c: &mut Compound) {
     }
 }
 
+/// `Age` of an adult that rests after a birth (`Mob.setAge(6000)`): the ticks left, falling; no `Age` when it is not resting.
+fn write_rest_age(w: &World, e: Entity, c: &mut Compound) {
+    let now = now_of(w, e);
+    if let Some(r) = w.get::<Resting>(e).filter(|r| r.0 > now) {
+        c.insert("Age".into(), Tag::Int(i32::try_from(r.0 - now).unwrap_or(i32::MAX)));
+    }
+}
+
 /// `Age` of a tadpole (`Tadpole.addAdditionalSaveData`): the ticks since its birth, or the frozen age while locked (`tadpole_age`).
 fn write_frog_age(w: &World, e: Entity, c: &mut Compound) {
     c.insert("Age".into(), Tag::Int(crate::behaviours::tadpole_age::age_of(w, e)));
@@ -596,6 +606,7 @@ fn read_age(w: &mut World, e: Entity, t: &Tag) -> bool {
     if *v < 0 {
         let ticks = u64::from(v.unsigned_abs());
         let at = now_of(w, e) + ticks;
+        w.entity_mut(e).remove::<Resting>();
         // `AgeableMob.readAdditionalSaveData`/`setAge`: the baby box and the deadline on the wheel, not only the age.
         if w.get::<crate::cow::Sizes>(e).is_some() && w.get::<crate::cow::Body>(e).is_some() && w.get::<crate::cow::Pos>(e).is_some() {
             crate::behaviours::follow_parent::make_baby(w, e, ticks);
@@ -606,8 +617,46 @@ fn read_age(w: &mut World, e: Entity, t: &Tag) -> bool {
         }
     } else {
         w.entity_mut(e).remove::<GrowAt>();
+        let rest = u64::try_from(*v).unwrap_or(0);
+        if rest > 0 {
+            let at = now_of(w, e) + rest;
+            w.entity_mut(e).insert(Resting(at));
+        } else {
+            w.entity_mut(e).remove::<Resting>();
+        }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cow::{spawn_species, Herd, SpeciesTable};
+
+    /// `Age` of a resting adult is 6000 after a birth, then falls as it is saved; read back, it rests again for the ticks it holds.
+    #[test]
+    fn a_resting_adult_saves_its_age_falling_and_reads_it_back() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        let mut h = Herd::with_slab_awake(60, true, false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:villager").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 1);
+        let now = now_of(&h.world, e);
+        h.world.entity_mut(e).insert(Resting(now + 6000));
+        let saved = |w: &World| {
+            let mut c = Compound::new();
+            write_rest_age(w, e, &mut c);
+            c.values().next().cloned()
+        };
+        assert_eq!(saved(&h.world), Some(Tag::Int(6000)));
+        for _ in 0..100 {
+            h.tick();
+        }
+        assert_eq!(saved(&h.world), Some(Tag::Int(5900)));
+        assert!(read_age(&mut h.world, e, &Tag::Int(3000)));
+        assert_eq!(saved(&h.world), Some(Tag::Int(3000)));
+    }
 }
 
 /// The shulker's lid: the face it sits on, and its colour (bytes).
