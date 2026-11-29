@@ -346,10 +346,10 @@ mod herd_tests {
     static TEMPT_ONLY: [Entry; 1] = [Entry::new(&MODULE, 3, &TEMPT)];
     static TEMPT_AND_AVOID: [Entry; 2] = [Entry::new(&MODULE, 3, &TEMPT), Entry::new(&avoid_entity::MODULE, 4, &AVOID)];
 
-    /// An animal of the process's species whose goals are `entries` (the species table is not changed), settled on the ground.
-    fn herd_with(entries: &'static [Entry]) -> (Herd, Entity) {
+    /// An animal of the named species whose goals are `entries` (the species table is not changed), settled on the ground.
+    fn herd_with(name: &str, entries: &'static [Entry]) -> (Herd, Entity) {
         let mut h = Herd::with_slab_awake(20, false, false);
-        let mut sp = *species();
+        let mut sp = *species_table().0.iter().find(|s| s.name == name).unwrap();
         sp.goals = Config { entries };
         let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 7);
         h.world.entity_mut(e).remove::<crate::brain::Brain>();
@@ -367,25 +367,105 @@ mod herd_tests {
         (p.x - x).hypot(p.z - z)
     }
 
-    /// A still player 5 blocks away, looking straight ahead (yaw and pitch 0, the memo's start): the tempted animal walks toward
-    /// it and is not scared off (vanilla reaches 2.1 blocks in 20 ticks with an ocelot: not reproduced here, the species is the process default).
-    #[test]
-    fn a_still_player_at_five_blocks_is_approached() {
-        let (mut h, e) = herd_with(&TEMPT_ONLY);
-        put_player(&mut h, 5.5, 0.5, 0.0, 0.0, true);
+    /// Six ocelots on a ring of 5 blocks round a still player who holds the fish and looks at yaw `yaw`. With `floor`, a
+    /// floor of barriers at y 1 (the bench's enclosure) and the animals placed at y 1.0 inside it, with their own goals.
+    /// Returns the distance to the player and the height of each animal at the tick 80.
+    fn ring_approach(yaw: f32, floor: bool) -> Vec<(f64, f64, f32)> {
+        let mut h = Herd::with_slab_awake(20, false, false);
+        if floor {
+            for x in -8..=8 {
+                for z in -8..=8 {
+                    h.set_block(x, 1, z, "minecraft:barrier");
+                }
+            }
+        }
+        let mut sp = *species_table().0.iter().find(|s| s.name == "minecraft:ocelot").unwrap();
+        if !floor {
+            sp.goals = Config { entries: &TEMPT_ONLY };
+        }
+        let es: Vec<Entity> = (0..6)
+            .map(|i| {
+                let a = i as f64 * std::f64::consts::TAU / 6.0;
+                let e = spawn_species(&mut h.world, &sp, 0.5 + 5.0 * a.cos(), 0.5 + 5.0 * a.sin(), 7 + i);
+                if !floor {
+                    h.world.entity_mut(e).remove::<crate::brain::Brain>();
+                } else {
+                    h.world.get_mut::<Pos>(e).unwrap().0.y = 1.0;
+                }
+                e
+            })
+            .collect();
         for _ in 0..20 {
             h.tick();
         }
-        assert!(h.world.get::<Tempting>(e).is_some(), "the tempt ended with a still player");
-        let d = gap(&h, e, 5.5, 0.5);
-        assert!(d < 5.0, "no approach: {d:.2} blocks left after 20 ticks");
+        h.world.resource_mut::<Online>().set(Player { id: 1, x: 0.5, y: 1.0, z: 0.5, main: crate::items::item_id("minecraft:cod"), off: 0, yaw, pitch: 0.0, ..Default::default() });
+        for _ in 0..80 {
+            h.tick();
+        }
+        es.iter()
+            .map(|&e| {
+                let p = h.world.get::<Pos>(e).unwrap().0;
+                ((p.x - 0.5).hypot(p.z - 0.5), p.y, h.world.get::<crate::cow::Health>(e).map_or(0.0, |x| x.0))
+            })
+            .collect()
+    }
+    /// Six ocelots on open ground, a still player holding the fish looking straight ahead: all come to less than 2.5 blocks
+    /// by the tick 80 (vanilla's bench: 2.1 between the ticks 20 and 80).
+    #[test]
+    fn a_still_player_at_five_blocks_is_approached() {
+        let d: Vec<f64> = ring_approach(0.0, false).iter().map(|x| x.0).collect();
+        assert!(d.iter().all(|&x| x < 2.5), "not all at 2.5 blocks by the tick 80: {d:?}");
+    }
+    /// The memo of the head's rotation starts at 0 and `start` does not set it: the first check after the start compares the
+    /// player's yaw of 90 with 0 and scares the animal off before it moves (`GoalSelector.tick` asks `canContinueToUse`).
+    #[test]
+    fn a_player_turned_ninety_degrees_at_the_start_scares_the_tempt_off() {
+        let d: Vec<f64> = ring_approach(90.0, false).iter().map(|x| x.0).collect();
+        assert!(d.iter().all(|&x| x > 4.5), "an animal moved toward a player turned 90 degrees: {d:?}");
+    }
+    /// The bench's enclosure floor (barriers at y 1, the animals inside it, with their own goals): all six come in at yaw 0.
+    #[test]
+    fn animals_placed_in_a_barrier_floor_come_to_a_still_player() {
+        let d: Vec<f64> = ring_approach(0.0, true).iter().map(|x| x.0).collect();
+        assert!(d.iter().all(|&x| x < 2.5), "not all at 2.5 blocks by the tick 80: {d:?}");
+    }
+
+    /// An ocelot with no player and nothing to do, placed at y 1.0 inside the barrier floor: it stays there and the barrier
+    /// suffocates it (the floor of the bench: no push out of the block, its own movement only).
+    #[test]
+    fn a_mob_idle_in_a_barrier_stays_there_and_suffocates() {
+        let mut h = Herd::with_slab_awake(20, false, false);
+        for x in -8..=8 {
+            for z in -8..=8 {
+                h.set_block(x, 1, z, "minecraft:barrier");
+            }
+        }
+        let sp = *species_table().0.iter().find(|s| s.name == "minecraft:ocelot").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 7);
+        h.world.get_mut::<Pos>(e).unwrap().0.y = 1.0;
+        for _ in 0..80 {
+            h.tick();
+        }
+        let p = h.world.get::<Pos>(e).unwrap().0;
+        let hp = h.world.get::<crate::cow::Health>(e).map_or(0.0, |x| x.0);
+        assert!(p.y == 1.0 && (p.x - 0.5).hypot(p.z - 0.5) < 0.01, "the idle animal moved out of the barrier: {p:?}");
+        assert!(hp < 10.0, "the barrier did not suffocate the idle animal: {hp}");
+    }
+    /// The same barrier floor with the player turned ninety degrees. The animals inside the floor have no line of sight to the
+    /// player (their eye is in a full block, as `VoxelShape.clip` has it), so the avoid goal does not start: by the jar they stay
+    /// where they are and suffocate. The others run. Uncertain: the vanilla height of the six at the start was not measured.
+    #[test]
+    fn animals_placed_in_a_barrier_floor_run_from_a_turned_player_or_stay_and_suffocate() {
+        let r = ring_approach(90.0, true);
+        let bad: Vec<_> = r.iter().filter(|&&(d, y, hp)| !((y == 1.0 && d == 5.0 && hp < 10.0) || d > 5.5)).collect();
+        assert!(bad.is_empty(), "neither ran nor stayed and suffocated: {r:?}");
     }
 
     /// A tempted animal and a player 4 blocks away who steps 0.3 block sideways: the scare ends the tempt, and the avoid goal
     /// (asked again by the selector while the player is in range) runs from the player at once.
     #[test]
     fn a_tempted_animal_scared_off_runs_from_the_player_that_scared_it() {
-        let (mut h, e) = herd_with(&TEMPT_AND_AVOID);
+        let (mut h, e) = herd_with("minecraft:ocelot", &TEMPT_AND_AVOID);
         put_player(&mut h, 4.5, 0.5, 0.0, 0.0, true);
         for _ in 0..3 {
             h.tick();

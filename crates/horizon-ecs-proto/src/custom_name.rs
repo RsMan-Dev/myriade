@@ -98,3 +98,28 @@ pub fn set_visible(w: &mut World, e: Entity, on: bool) {
     }
     crate::bridge::view::mark(w, e);
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::bridge::host::{EcsWorld, HostSetup, PlayerFact};
+    use crate::goals::Player;
+    use horizon_core::nbt::{Compound, JavaString, Tag};
+
+    /// A `load_entity` with `CustomName` reads back under the same name.
+    #[test]
+    fn a_loaded_custom_name_reads_back_the_same() {
+        let tags = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").expect("HORIZON_TEST_RESOURCES"));
+        let setup = HostSetup { seed: 7, dimension: "overworld", simulation_radius: 4 };
+        let (mw, types, _) = myriade_engine_lib::mobs::world::leaked_test_world_mut(true, |_, _| {}).expect("a prepared world");
+        let mut h = EcsWorld::new(&setup, mw, types, &tags);
+        h.set_player(Player { id: 1, x: 0.5, y: 1.0, z: 0.5, ..Default::default() }, PlayerFact { alive: true, targetable: true, hero: None, spectator: false });
+        h.step(mw);
+        let mut c = Compound::default();
+        c.insert("id".into(), Tag::String(JavaString::from("minecraft:ocelot")));
+        c.insert("CustomName".into(), Tag::String(JavaString::from("oc0")));
+        c.insert("Pos".into(), Tag::List([5.5f64, 1.0, 0.5].map(|v| Tag::Double(v.to_bits())).to_vec()));
+        let e = h.load_entity(mw, &c).expect("a loaded ocelot");
+        let saved = h.entity_nbt(e).expect("a saved ocelot");
+        assert_eq!(saved.get(&JavaString::from("CustomName")), Some(&Tag::String(JavaString::from("oc0"))));
+    }
+}

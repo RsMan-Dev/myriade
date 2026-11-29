@@ -569,7 +569,7 @@ pub(crate) fn apply_damage<const LATE: bool>(
     intakes: Query<&Intake>,
     flags: Query<(), With<crate::invulnerable::Invulnerable>>,
     // The limit is 16 parameters: the new read-only queries go in this group.
-    (windows, mut links, netids, raiders, dead): (Query<&InvulnerableUntil>, Query<&mut crate::damage_link::DamageLink>, Query<&crate::bridge::ids::NetId>, Query<&crate::raids::Raider>, Query<(), crate::tear_down::Dead>),
+    (windows, mut links, netids, raiders, dead, hanging): (Query<&InvulnerableUntil>, Query<&mut crate::damage_link::DamageLink>, Query<&crate::bridge::ids::NetId>, Query<&crate::raids::Raider>, Query<(), crate::tear_down::Dead>, Query<(), With<crate::behaviours::bat_flutter::Hanging>>),
     mut commands: Commands,
 ) {
     // The causes of the previous step were read by the goals (they run after this system in the chain).
@@ -612,6 +612,10 @@ pub(crate) fn apply_damage<const LATE: bool>(
         let flag = flags.contains(e);
         let window = windows.get(e).is_ok_and(|u| u.0 > clock.of(e));
         let creative = matches!(hit.by, Some(crate::targeting::Who::Player(id)) if ps.creative(id));
+        // `Bat.hurtServer`: a hit that `isInvulnerableTo` lets through wakes a hanging bat before the hit counts (a fatal one too).
+        if hanging.contains(e) && !invulnerability_refuses(flag, false, hit.cause, creative) {
+            commands.queue(move |w: &mut World| crate::behaviours::bat_flutter::take_off(w, e));
+        }
         if invulnerability_refuses(flag, window, hit.cause, creative) {
             continue;
         }

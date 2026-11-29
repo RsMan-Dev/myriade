@@ -1068,11 +1068,13 @@ fn write_bat_flags(w: &World, e: Entity, c: &mut Compound) {
     c.insert("BatFlags".into(), Tag::Byte(i8::from(w.get::<Hanging>(e).is_some())));
 }
 
-/// `Bat.readAdditionalSaveData`: bit 0 hangs the bat; a bat without it is already flying (`equip`).
+/// `Bat.readAdditionalSaveData`: bit 0 hangs the bat; without it the bat flies, as its `equip` left it to be woken.
 fn read_bat_flags(w: &mut World, e: Entity, t: &Tag) -> bool {
     let Tag::Byte(v) = t else { return false };
     if (*v & 1) != 0 {
         crate::behaviours::bat_flutter::perch(w, e);
+    } else if w.get::<Hanging>(e).is_some() {
+        crate::behaviours::bat_flutter::take_off(w, e);
     }
     true
 }

@@ -6,6 +6,7 @@
 //! is removed (no block event yet), a player already inside the radius when the bat hangs.
 use super::*;
 use crate::rules::bat_flutter;
+use crate::dragon::flight::NoAi;
 use crate::{cow::*, goals::*};
 use horizon_core::geometry::Vec3;
 
@@ -38,9 +39,10 @@ pub struct HeadTurn(pub u64);
 pub struct Perching;
 
 pub static MODULE: Module = Module { name: "bat_flutter", equip, systems, requires: &[Cap::Locomotion], ..Module::DEFAULT };
-/// `Bat(EntityType, Level)`: `BatFlags` 0, not resting; it flies from its first AI step, with no target.
+/// `Bat(EntityType, Level)`: not a client, so `setResting(true)`: it hangs until its AI wakes it (a read of `BatFlags` decides the rest).
 fn equip(w: &mut World, e: Entity, _: Inst, _: &'static (dyn std::any::Any + Sync)) {
-    w.entity_mut(e).insert((Flutter::default(), Fluttering, Moving));
+    perch(w, e);
+    w.entity_mut(e).insert(Flutter::default());
 }
 /// Hangs from the block above: at rest, asleep (`Bat.tick` of a resting bat), watched for a player within 4 blocks.
 pub fn perch(w: &mut World, e: Entity) {
@@ -95,21 +97,17 @@ pub fn take_off(w: &mut World, e: Entity) {
     w.entity_mut(e).remove::<(Hanging, PlayerWatch)>().insert((Waking, Moving));
     crate::bridge::view::mark(w, e);
 }
-fn wake(ev: Res<Events>, hanging: Query<(), With<Hanging>>, mut cmd: Commands) {
+/// A player within 4 blocks: the bat wakes, unless it has no AI (`Mob.isEffectiveAi`: `customServerAiStep` does not run). A hit wakes it in `apply_damage`.
+fn wake(ev: Res<Events>, hanging: Query<(), (With<Hanging>, Without<NoAi>)>, mut cmd: Commands) {
     for (e, _) in ev.player_entered.iter() {
         if hanging.contains(e) {
             cmd.queue(move |w: &mut World| wake_by(w, e));
         }
     }
-    for e in ev.hurt.iter() {
-        if hanging.contains(e) {
-            cmd.queue(move |w: &mut World| take_off(w, e));
-        }
-    }
 }
 /// The draws: a new spot, and the wish to hang.
 #[allow(clippy::type_complexity)]
-fn decide(level: Res<Level>, mut q: Query<(Entity, &Pos, &mut Flutter, &mut Rng), (With<Fluttering>, With<GoalSet>)>, mut cmd: Commands) {
+fn decide(level: Res<Level>, mut q: Query<(Entity, &Pos, &mut Flutter, &mut Rng), (With<Fluttering>, With<GoalSet>, Without<NoAi>)>, mut cmd: Commands) {
     let mw = level.mw.0;
     for (e, p, mut f, mut r) in &mut q {
         let pos = p.0;
@@ -139,7 +137,7 @@ fn steer(mut q: Query<(&Flutter, &mut Vel, &mut Yaw, &Pos), With<Fluttering>>) {
     }
 }
 /// A block changed under a hanging bat (`Bat.customServerAiStep`: the block above no longer conducts): it takes off.
-fn block_wake(changed: Option<Res<crate::block_events::BlockEvents>>, level: Res<Level>, hanging: Query<(Entity, &Pos), With<Hanging>>, mut cmd: Commands) {
+fn block_wake(changed: Option<Res<crate::block_events::BlockEvents>>, level: Res<Level>, hanging: Query<(Entity, &Pos), (With<Hanging>, Without<NoAi>)>, mut cmd: Commands) {
     let Some(changed) = changed else { return };
     for c in &changed.changed {
         for (e, p) in &hanging {
@@ -188,5 +186,108 @@ mod tests {
         assert_eq!(bits(&w), 1);
         take_off(&mut w, e);
         assert_eq!(bits(&w), 0);
+    }
+
+    fn bat_at(w: &mut World, at: [f32; 3]) -> Entity {
+        let body = Body { width: 0.5, height: 0.9, step_height: 0.0, speed: 0.0, fall_factor: 1.0, safe_fall: 3.0, fall_mult: 1.0, movement_efficiency: 0.0, lava_walker: false, object: false, orb: false, tnt: false };
+        let p = Vec3::new(f64::from(at[0]), f64::from(at[1]), f64::from(at[2]));
+        w.spawn((TypeName("minecraft:bat"), Pos(p), body)).id()
+    }
+
+    /// `Bat.hurtServer`: a hit that the bat takes takes it off the block (its `setResting(false)`, before the hurt counts).
+    #[test]
+    fn a_hit_takes_a_hanging_bat_off_the_block() {
+        let mut w = World::new();
+        w.insert_resource(crate::cow::SpeciesTable(Vec::new()));
+        w.init_resource::<crate::cow::DamageQueue>();
+        w.init_resource::<crate::cow::Clock>();
+        w.init_resource::<crate::goals::Events>();
+        w.init_resource::<crate::hostile::PlayerState>();
+        w.init_resource::<crate::hostile::HurtBy>();
+        w.init_resource::<crate::cow::HurtCauses>();
+        w.init_resource::<crate::behaviours::panic::Hurts>();
+        w.init_resource::<crate::behaviours::panic::HurtKinds>();
+        let e = bat_at(&mut w, [0.5, 10.0, 0.5]);
+        w.entity_mut(e).insert((crate::cow::Health(6.0), crate::cow::HurtAt { at: 0, last: 0.0 }, crate::cow::Cell(0, [0; 8], 0), Vel(Vec3::ZERO), crate::cow::Contact::default()));
+        perch(&mut w, e);
+        w.resource_mut::<crate::cow::DamageQueue>().add(e, 1.0, crate::cow::Cause::Magic);
+        let mut s = Schedule::default();
+        s.add_systems(crate::cow::apply_damage::<false>);
+        s.run(&mut w);
+        assert!(w.get::<Hanging>(e).is_none());
+        assert!(w.get::<Waking>(e).is_some());
+        assert_eq!(w.get::<crate::cow::Health>(e).map(|h| h.0), Some(5.0));
+    }
+
+    /// `Mob.isEffectiveAi`: `customServerAiStep` does not run without AI, so a player within 4 blocks does not wake the bat (an AI bat does).
+    #[test]
+    fn a_player_does_not_wake_a_bat_without_ai() {
+        let mut w = World::new();
+        w.init_resource::<crate::goals::Events>();
+        let quiet = bat_at(&mut w, [0.5, 10.0, 0.5]);
+        let awake = bat_at(&mut w, [2.5, 10.0, 2.5]);
+        perch(&mut w, quiet);
+        perch(&mut w, awake);
+        w.entity_mut(quiet).insert(crate::dragon::flight::NoAi);
+        {
+            let mut ev = w.resource_mut::<crate::goals::Events>();
+            ev.player_entered.push((quiet, 1));
+            ev.player_entered.push((awake, 1));
+            ev.player_entered.swap();
+        }
+        let mut s = Schedule::default();
+        s.add_systems(wake);
+        s.run(&mut w);
+        assert!(w.get::<Hanging>(quiet).is_some());
+        assert!(w.get::<Hanging>(awake).is_none());
+    }
+
+    /// `Bat.customServerAiStep` runs in `serverAiStep` only: a bat without AI never decides to hang, under a conductor.
+    #[test]
+    fn a_bat_without_ai_never_decides_to_hang() {
+        let level = crate::cow::build_level_neutral_with(4, |blocks, reg| {
+            let stone = reg.default_state("minecraft:stone").unwrap();
+            for cx in -1..=1 {
+                for cz in -1..=1 {
+                    blocks.chunks.insert((cx, cz), std::sync::Arc::new(myriade_level::chunk::Chunk::empty(cx, cz)));
+                }
+            }
+            for x in -4..=4 {
+                for z in -4..=4 {
+                    blocks.set(x, -1, z, stone).unwrap();
+                }
+            }
+            blocks.set(0, 2, 0, stone).unwrap();
+        });
+        let mut hung = [false; 2];
+        for (i, no_ai) in [false, true].into_iter().enumerate() {
+            let mut w = World::new();
+            w.insert_resource(level);
+            let e = bat_at(&mut w, [0.5, 1.0, 0.5]);
+            w.entity_mut(e).insert((Fluttering, Flutter::default(), Rng(7), GoalSet::new(&[])));
+            if no_ai {
+                w.entity_mut(e).insert(crate::dragon::flight::NoAi);
+            }
+            let mut s = Schedule::default();
+            s.add_systems(decide);
+            for _ in 0..3000 {
+                s.run(&mut w);
+                hung[i] |= w.get::<Perching>(e).is_some();
+            }
+        }
+        assert!(hung[0]);
+        assert!(!hung[1]);
+    }
+
+    /// `Bat(EntityType, Level)` sets resting: a new bat hangs, and its first send carries the bit (`10 00 01`).
+    #[test]
+    fn a_new_bat_hangs_and_sends_its_bit() {
+        let mut w = World::new();
+        let e = bat_at(&mut w, [0.5, 10.0, 0.5]);
+        equip(&mut w, e, Inst { slot: 0, nth: 0 }, &Params::DEFAULT);
+        assert!(w.get::<Hanging>(e).is_some());
+        let mut out = Vec::new();
+        sync_entries(&w, e, &mut out);
+        assert!(out.iter().any(|(i, v)| *i == 16 && *v == SyncValue::Byte(1)));
     }
 }

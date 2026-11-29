@@ -34,6 +34,23 @@ pub fn changed_attributes(
         .collect()
 }
 
+/// The value a client holds for an entry that is left out: the entity's default (`defaults`, the zero of the serializer when
+/// `zero_defaults`), and the item frame's and the shared flags', pose's and sleeping position's. None when the entry has none.
+fn default_value(e: &EntityState, index: u8, kind: i32) -> Option<Value> {
+    let frame = e.kind.ends_with("item_frame");
+    Some(match (index, kind) {
+        (0, serializer::BYTE) => Value::Byte(0),
+        (6, serializer::POSE) => Value::Id(0),
+        (14, serializer::OPTIONAL_BLOCK_POS) => Value::OptPos(None),
+        (9, serializer::ITEM_STACK) if frame => Value::Item(None),
+        (10, serializer::INT) if frame => Value::Int(0),
+        _ => match e.defaults.iter().find(|d| (d.0, d.1) == (index, kind)) {
+            Some(d) => d.2.clone(),
+            None => zero_of(kind).filter(|_| e.zero_defaults)?,
+        },
+    })
+}
+
 /// The value of a serializer when nothing was written: SynchedEntityData.define's usual zero.
 fn zero_of(kind: i32) -> Option<Value> {
     use serializer as s;
@@ -466,11 +483,10 @@ impl ServerEntity {
             head_yaw: pack_degrees(e.head_yaw),
             data: e.data,
         }));
-        if !self.meta.is_empty() {
-            out.push(play::Clientbound::SetEntityData(SetEntityData {
-                id: e.id,
-                values: self.meta.clone(),
-            }));
+        // The entries at their default are left out (`getNonDefaultValues`): the client already holds it.
+        let values: Vec<_> = self.meta.iter().filter(|m| default_value(e, m.0, m.1).as_ref() != Some(&m.2)).cloned().collect();
+        if !values.is_empty() {
+            out.push(play::Clientbound::SetEntityData(SetEntityData { id: e.id, values }));
         }
         // getSyncableAttributes: the instances as they are now.
         if !e.attributes.is_empty() {
@@ -768,21 +784,9 @@ impl ServerEntity {
             // back to 0 (a player standing up again, a mob no longer on fire),
             // a sleeper's bed to none, an item frame's item to empty and its
             // rotation to 0 (ItemFrame.DATA_ITEM and DATA_ROTATION).
-            let frame = e.kind.ends_with("item_frame");
             for (index, kind, _) in &self.meta {
-                let default = match (*index, *kind) {
-                    (0, serializer::BYTE) => Value::Byte(0),
-                    (6, serializer::POSE) => Value::Id(0),
-                    (14, serializer::OPTIONAL_BLOCK_POS) => Value::OptPos(None),
-                    (9, serializer::ITEM_STACK) if frame => Value::Item(None),
-                    (10, serializer::INT) if frame => Value::Int(0),
-                    _ => match e.defaults.iter().find(|d| (d.0, d.1) == (*index, *kind)) {
-                        Some(d) => d.2.clone(),
-                        None => match zero_of(*kind).filter(|_| e.zero_defaults) {
-                            Some(z) => z,
-                            None => continue,
-                        },
-                    },
+                let Some(default) = default_value(e, *index, *kind) else {
+                    continue;
                 };
                 if !e.meta.iter().any(|m| m.0 == *index) {
                     changed.push((*index, *kind, default));
@@ -2156,6 +2160,23 @@ mod tests {
         assert!(packets.iter().any(|packet| matches!(packet,
             play::Clientbound::SetEntityData(data)
                 if data.values.contains(&(13, serializer::BOOLEAN, Value::Bool(false)))
+        )));
+    }
+
+    #[test]
+    fn spawn_leaves_out_the_entries_at_their_default() {
+        let mut bat = state(0.0);
+        bat.kind = "minecraft:bat".into();
+        bat.zero_defaults = true;
+        bat.meta.push((16, serializer::BYTE, Value::Byte(0)));
+        let mut spawn = Vec::new();
+        added(&bat).pairing(&bat, 100, &Riding::default(), &mut spawn);
+        assert!(!spawn.iter().any(|p| matches!(p, play::Clientbound::SetEntityData(_))));
+        bat.meta[0].2 = Value::Byte(1);
+        spawn.clear();
+        added(&bat).pairing(&bat, 100, &Riding::default(), &mut spawn);
+        assert!(spawn.iter().any(|p| matches!(p,
+            play::Clientbound::SetEntityData(data) if data.values == [(16, serializer::BYTE, Value::Byte(1))]
         )));
     }
 
