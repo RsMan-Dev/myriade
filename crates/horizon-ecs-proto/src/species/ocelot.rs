@@ -20,7 +20,7 @@ pub static DEF: Def = Def {
     ],
     goals: &[
         Entry::new(&float::MODULE, 1, &float::Params::DEFAULT),
-        Entry::new(&tempt::MODULE, 3, &tempt::Params { speed: 0.6, items: FOOD, ..tempt::Params::DEFAULT }),
+        Entry::new(&tempt::MODULE, 3, &tempt::Params { speed: 0.6, items: FOOD, scare: true, ..tempt::Params::DEFAULT }),
         Entry::new(&leap_at_target::MODULE, 7, &leap_at_target::Params { yd: 0.3 }),
         Entry::new(&ocelot_attack::MODULE, 8, &ocelot_attack::Params::DEFAULT),
         Entry::new(&breed::MODULE, 9, &breed::Params { speed: 0.8, foods: FOOD, ..breed::Params::DEFAULT }),

@@ -47,6 +47,7 @@ pub fn perch(w: &mut World, e: Entity) {
     let (Some(mut p), Some(b)) = (w.get::<Pos>(e).copied(), w.get::<Body>(e).copied()) else { return };
     p.0.y = p.0.y.floor() + 1.0 - f64::from(b.height);
     w.entity_mut(e).insert((p, Bounds(box_at(p.0, b.width, b.height)), Vel(Vec3::ZERO), Hanging, PlayerWatch::new(4.0))).remove::<(Perching, Fluttering, Waking, Moving)>();
+    crate::bridge::view::mark(w, e);
     head_turn_at(w, e);
 }
 /// The head turns of a resting bat: `nextInt(200)` per tick until 0 (`Bat.tick`), drawn here once as the count of ticks, then `after` calls `turn_head`.
@@ -92,6 +93,7 @@ fn wake_by(w: &mut World, e: Entity) {
 /// A player within 4 blocks, or a hit: the bat takes off.
 pub fn take_off(w: &mut World, e: Entity) {
     w.entity_mut(e).remove::<(Hanging, PlayerWatch)>().insert((Waking, Moving));
+    crate::bridge::view::mark(w, e);
 }
 fn wake(ev: Res<Events>, hanging: Query<(), With<Hanging>>, mut cmd: Commands) {
     for (e, _) in ev.player_entered.iter() {
@@ -161,3 +163,30 @@ fn hang(q: Query<Entity, With<Perching>>, mut cmd: Commands) {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bridge::sync::{sync_entries, SyncValue};
+    use crate::cow::{Body, TypeName};
+
+    /// `Bat.DATA_ID_FLAGS` (index 16, bit 0 = resting): set when the bat hangs, back to 0 when it takes off.
+    #[test]
+    fn the_resting_bit_follows_the_perch_and_the_take_off() {
+        let mut w = World::new();
+        let body = Body { width: 0.5, height: 0.9, step_height: 0.0, speed: 0.0, fall_factor: 1.0, safe_fall: 3.0, fall_mult: 1.0, movement_efficiency: 0.0, lava_walker: false, object: false, orb: false, tnt: false };
+        let e = w.spawn((TypeName("minecraft:bat"), Pos(Vec3::new(0.5, 10.0, 0.5)), body)).id();
+        let bits = |w: &World| {
+            let mut out = Vec::new();
+            sync_entries(w, e, &mut out);
+            match out.iter().find(|(i, _)| *i == 16) {
+                Some((_, SyncValue::Byte(b))) => *b,
+                _ => 0,
+            }
+        };
+        perch(&mut w, e);
+        assert_eq!(bits(&w), 1);
+        take_off(&mut w, e);
+        assert_eq!(bits(&w), 0);
+    }
+}

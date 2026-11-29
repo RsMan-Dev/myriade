@@ -30,7 +30,7 @@ fn mob_drops_off(h: &mut Herd) {
 
 /// Player 1 kills `e` with one blow in the next tick, so the death is credited and its loot rolled.
 fn kill(h: &mut Herd, e: Entity) {
-    let player = Player { id: 1, x: 0.5, y: 1.0, z: 0.5, main: 0, off: 0, head: 0, chest: 0, legs: 0, feet: 0 };
+    let player = Player { id: 1, x: 0.5, y: 1.0, z: 0.5, main: 0, off: 0, head: 0, chest: 0, legs: 0, feet: 0, ..Default::default() };
     set_player(&mut h.world, player, PlayerFact { alive: true, targetable: true, hero: None, ..Default::default() });
     h.world.entity_mut(e).insert((DeathSeed(77), PlayerCredit { player: Some(1), uuid: None, until: u64::MAX }));
     note_killer(&mut h.world, e, 1, 0.0, None);

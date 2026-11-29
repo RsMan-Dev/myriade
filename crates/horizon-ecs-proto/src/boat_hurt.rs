@@ -194,7 +194,7 @@ mod tests {
     }
 
     fn set_hand(w: &mut World, main: u32) {
-        let p = Player { id: 2, x: 0.0, y: 64.0, z: 0.0, main, off: 0, head: 0, chest: 0, legs: 0, feet: 0 };
+        let p = Player { id: 2, x: 0.0, y: 64.0, z: 0.0, main, off: 0, head: 0, chest: 0, legs: 0, feet: 0, ..Default::default() };
         w.resource_mut::<Online>().set(p);
     }
 

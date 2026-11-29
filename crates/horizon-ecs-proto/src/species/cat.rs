@@ -49,7 +49,7 @@ pub static DEF: Def = Def {
         Entry::new(&panic::MODULE, 1, &panic::Params { speed: 1.5, environmental: true, ..panic::Params::DEFAULT }),
         Entry::new(&sit_when_ordered::MODULE, 2, &sit_when_ordered::Params::DEFAULT),
         Entry::new(&cat_relax_on_owner::MODULE, 3, &cat_relax_on_owner::Params::DEFAULT),
-        Entry::new(&tempt::MODULE, 4, &tempt::Params { speed: 0.6, items: FOOD, ..tempt::Params::DEFAULT }).when(&WILD),
+        Entry::new(&tempt::MODULE, 4, &tempt::Params { speed: 0.6, items: FOOD, scare: true, picks_player: true, ..tempt::Params::DEFAULT }).when(&WILD),
         Entry::new(&cat_lie_on_block::MODULE, 5, &cat_lie_on_block::Params::DEFAULT),
         Entry::new(&follow_owner::MODULE, 6, &follow_owner::Params { speed: 1.0, start: 10.0, stop: 5.0 }),
         Entry::new(&cat_sit_on_block::MODULE, 7, &cat_sit_on_block::Params::DEFAULT),

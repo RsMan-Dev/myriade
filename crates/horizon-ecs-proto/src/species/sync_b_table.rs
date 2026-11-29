@@ -47,6 +47,7 @@ pub static TABLE: &[(&str, &[SyncSlot])] = &[
     ("minecraft:husk", &[SyncSlot { index: 18, read: converting }]),
     ("minecraft:skeleton", &[SyncSlot { index: 16, read: converting }]),
     ("minecraft:blaze", &[SyncSlot { index: 16, read: blaze_charged }]),
+    ("minecraft:bat", &[SyncSlot { index: 16, read: bat_flags }]),
     (
         "minecraft:turtle",
         &[SyncSlot { index: 18, read: turtle_egg }, SyncSlot { index: 19, read: turtle_laying }],

@@ -17,7 +17,8 @@ use horizon_ecs_proto::{
 
 /// Same place and same items: the test `Online` applies before it keeps the old player.
 fn same_spot(a: &Player, b: &Player) -> bool {
-    (a.x, a.y, a.z, a.main, a.off, a.head, a.chest, a.legs, a.feet) == (b.x, b.y, b.z, b.main, b.off, b.head, b.chest, b.legs, b.feet)
+    (a.x, a.y, a.z, a.yaw, a.pitch, a.main, a.off, a.head, a.chest, a.legs, a.feet)
+        == (b.x, b.y, b.z, b.yaw, b.pitch, b.main, b.off, b.head, b.chest, b.legs, b.feet)
 }
 
 fn item(stack: Option<&ItemStack>) -> u32 {
@@ -75,6 +76,8 @@ impl Game<'_> {
             x: at.x,
             y: at.y,
             z: at.z,
+            yaw: self.yaw,
+            pitch: self.pitch,
             main: item(self.held()),
             off: item(self.offhand.as_ref()),
             head: item(self.armor[0].as_ref()),

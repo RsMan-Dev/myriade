@@ -137,7 +137,25 @@ fn equip(w: &mut World, e: Entity, inst: Inst, p: &'static (dyn std::any::Any + 
 }
 fn systems(s: &mut Schedule, slot: GoalSlot) {
     // Each wake-up system returns at once in a world with no avoider (a move of any animal would scan 24 blocks of index).
-    s.add_systems((wake_on_player, cell_moves, avoid_run).chain().in_set(slot));
+    s.add_systems((wake_on_player, poll_near_players, cell_moves, avoid_run).chain().in_set(slot));
+}
+/// `AvoidEntityGoal.canUse` is asked each selector pass while a player is within `max_dist`: each player asks the avoiders
+/// around it (a scan of the cells of one player, not of the animals), and a refused ask costs nothing more.
+fn poll_near_players(on: Res<Online>, ps: Res<crate::hostile::PlayerState>, idx: Res<Index>, q: Query<(&Pos, &Avoiders)>, any: Query<(), With<Avoiders>>, mut reqs: ResMut<Requests>) {
+    if any.is_empty() {
+        return;
+    }
+    for n in on.players() {
+        let at = Vec3::new(n.x, n.y, n.z);
+        idx.for_radius(n.x, n.z, REACH, |c| {
+            let Ok((pos, avs)) = q.get(c) else { return };
+            for a in avs.0.iter().filter(|a| matches!(a.what, Avoid::Player)) {
+                if a.player_when.is_none_or(|f| f(&ps, &n)) && in_reach(a.max_dist, pos.0, at) {
+                    reqs.0.push(Req::Start(c, a.slot));
+                }
+            }
+        });
+    }
 }
 /// A player came within range (or was within it and moved out of it: no wake, the goal decides).
 fn wake_on_player(on: Res<Online>, ps: Res<crate::hostile::PlayerState>, idx: Res<Index>, q: Query<(&Pos, &Avoiders)>, any: Query<(), With<Avoiders>>, mut reqs: ResMut<Requests>) {

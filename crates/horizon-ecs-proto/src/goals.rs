@@ -462,6 +462,9 @@ pub struct Player {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    /// The view, in degrees (`getYRot`, `getXRot`).
+    pub yaw: f32,
+    pub pitch: f32,
     pub main: u32,
     pub off: u32,
     /// The armor worn (0: nothing).

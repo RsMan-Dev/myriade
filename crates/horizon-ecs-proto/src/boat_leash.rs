@@ -116,7 +116,7 @@ mod tests {
         w.init_resource::<Wheel>();
         w.init_resource::<Events>();
         w.init_resource::<Online>();
-        w.resource_mut::<Online>().set(Player { id: 2, x: 4.0, y: 64.0, z: 4.0, main: 0, off: 0, head: 0, chest: 0, legs: 0, feet: 0 });
+        w.resource_mut::<Online>().set(Player { id: 2, x: 4.0, y: 64.0, z: 4.0, main: 0, off: 0, head: 0, chest: 0, legs: 0, feet: 0, ..Default::default() });
         let e = crate::boat_state::spawn(&mut w, 0, false, [4.0, 64.0, 4.0], 0.0);
         assert!(attach(&mut w, e, Holder::Player(2)));
         assert_eq!(holder_of(&w, e), Some(Holder::Player(2)));

@@ -1,7 +1,9 @@
 //! `TemptGoal`: a player within range holds a tempting item; the animal looks at the player and walks to it, stopping
 //! 2.5 blocks away. An animal can have several (the pig: the carrot on a stick, then its foods), one entry each.
 use super::*;
-use crate::rules::tempt::{calm_end, calm_left, calm_over, calm_resumed, in_reach, runs_this_tick, tempt_reach, within_stop};
+use crate::behaviours::cat_state::Trusting;
+use crate::rules::cat_state::reduced;
+use crate::rules::tempt::{frightened, calm_end, calm_left, calm_over, calm_resumed, in_reach, runs_this_tick, tempt_reach, within_stop};
 use crate::hostile::PlayerState;
 use crate::{cow::*, goals::*};
 use horizon_core::geometry::Vec3;
@@ -20,9 +22,13 @@ pub struct Params {
     pub calm: u64,
     /// A flier drifts straight toward the player (no path): the wish is set to the player's place.
     pub drift: bool,
+    /// `canScare`: a close player that moves or turns scares the animal off (the species' own condition is read in `tempt_run`).
+    pub scare: bool,
+    /// A cat's `selectedPlayer`: a player the animal ignores the fright of, drawn and let go at random on the ticks.
+    pub picks_player: bool,
 }
 impl Params {
-    pub const DEFAULT: Self = Self { speed: 1.0, items: &[], stop: 2.5, range: 10.0, look_y: 95.0, calm: 100, drift: false };
+    pub const DEFAULT: Self = Self { speed: 1.0, items: &[], stop: 2.5, range: 10.0, look_y: 95.0, calm: 100, drift: false, scare: false, picks_player: false };
 }
 /// One `TemptGoal`: its parameters and its state.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +41,14 @@ pub struct Tempt {
     pub look_y: f32,
     pub calm: u64,
     pub drift: bool,
+    pub scare: bool,
+    /// The player's place when the goal last looked at it (`px`, `py`, `pz`): read by the fright.
+    pub scare_at: [f64; 3],
+    /// The player's view when the goal last looked at it (`pRotX`, `pRotY`).
+    pub scare_look: (f32, f32),
+    pub picks_player: bool,
+    /// The player picked (`selectedPlayer`), whose fright does not count.
+    pub selected: Option<u32>,
     pub calm_until: u64,
     /// The tick since which the calm-down stands still because the goal cannot be asked (0: it counts).
     pub paused_at: u64,
@@ -67,7 +81,7 @@ fn equip(w: &mut World, e: Entity, inst: Inst, p: &'static (dyn std::any::Any + 
     let p = params::<Params>(p);
     let items = crate::items::ItemSet::of(p.items);
     let range = crate::attr_mod::read(w, e, "tempt_range", p.range);
-    let t = Tempt { items, speed: p.speed, stop: p.stop, range, look_y: p.look_y, calm: p.calm, drift: p.drift, calm_until: 0, paused_at: 0, player: 0, aim: (i32::MIN, 0), slot: inst.slot };
+    let t = Tempt { items, speed: p.speed, stop: p.stop, range, look_y: p.look_y, calm: p.calm, drift: p.drift, scare: p.scare, scare_at: [0.0; 3], scare_look: (0.0, 0.0), picks_player: p.picks_player, selected: None, calm_until: 0, paused_at: 0, player: 0, aim: (i32::MIN, 0), slot: inst.slot };
     match w.get_mut::<Tempts>(e) {
         Some(mut ts) => {
             debug_assert_eq!(ts.0.len(), inst.nth as usize);
@@ -160,7 +174,13 @@ pub fn tempted(w: &World, e: Entity) -> bool {
     found
 }
 fn start(w: &mut World, e: Entity, inst: Inst) {
-    w.get_mut::<Tempts>(e).unwrap().0[inst.nth as usize].aim = (i32::MIN, 0);
+    let id = w.get::<Tempts>(e).unwrap().0[inst.nth as usize].player;
+    let at = w.resource::<Online>().get(id).map(|p| [p.x, p.y, p.z]);
+    let t = &mut w.get_mut::<Tempts>(e).unwrap().0[inst.nth as usize];
+    t.aim = (i32::MIN, 0);
+    if let Some(at) = at {
+        t.scare_at = at;
+    }
     w.entity_mut(e).insert(Tempting(inst.nth));
 }
 fn stop(w: &mut World, e: Entity, inst: Inst) {
@@ -205,15 +225,32 @@ fn after_change(w: &mut World, e: Entity, c: Change) {
         }
     }
 }
-/// `TemptGoal.canContinue` and `tick`: look at the player, stop near it, walk to it when its block changed.
+/// `TemptGoal.canContinueToUse` under `canScare`: whether the player scares the animal off. Otherwise its place (when it is
+/// 6 blocks away or more) and its view are kept.
+fn scared(t: &mut Tempt, at: Vec3, p: &Player) -> bool {
+    let here = [p.x, p.y, p.z];
+    let dist2 = d2(Vec3::new(p.x, p.y, p.z), at);
+    let moved2: f64 = (0..3).map(|i| (here[i] - t.scare_at[i]).powi(2)).sum();
+    let (dpitch, dyaw) = (f64::from(p.pitch) - f64::from(t.scare_look.0), f64::from(p.yaw) - f64::from(t.scare_look.1));
+    if frightened(dist2, moved2, dpitch, dyaw) {
+        return true;
+    }
+    if dist2 >= 36.0 {
+        t.scare_at = here;
+    }
+    t.scare_look = (p.pitch, p.yaw);
+    false
+}
+/// `TemptGoal.canContinueToUse` and `tick`: look at the player, stop near it, walk to it when its block changed. A scared
+/// animal (`canScare`) lets it go; a cat picks the player it ignores the fright of (`CatTemptGoal.tick`, after the goal's tick).
 fn tempt_run(
     clock: Res<Clock>,
     on: Res<Online>,
-    mut q: Query<(Aim, &mut Tempts, &Tempting, Option<&Phase>)>,
+    mut q: Query<(Aim, &mut Tempts, &Tempting, Option<&Phase>, Option<&Trusting>, Option<&mut Rng>)>,
     mut reqs: ResMut<Requests>,
     mut cmd: Commands,
 ) {
-    for ((e, pos, mut look, looking, following, asked), mut ts, inst, phase) in &mut q {
+    for ((e, pos, mut look, looking, following, asked), mut ts, inst, phase, trusting, rng) in &mut q {
         // `TemptGoal` continues and ticks on the selector's ticks only (tick + id even): one look and at most one path
         // search every other tick, as the `Mob`.
         let phase = phase.map_or(0, |p| p.0);
@@ -228,6 +265,11 @@ fn tempt_run(
             reqs.0.push(Req::End(e, t.slot));
             continue;
         };
+        // `Ocelot.OcelotTemptGoal.canScare`: not while trusting; `CatTemptGoal.canScare`: not for the picked player.
+        if t.scare && trusting.is_none() && t.selected != Some(p.id) && scared(t, pos.0, &p) {
+            reqs.0.push(Req::End(e, t.slot));
+            continue;
+        }
         aim(&mut cmd, e, &mut look, looking, [p.x, p.eye(), p.z], Some(t.look_y));
         if within_stop(d2(Vec3::new(p.x, p.y, p.z), pos.0), t.stop) {
             if following || asked || t.aim.0 != i32::MIN {
@@ -246,5 +288,114 @@ fn tempt_run(
                 go_to(&mut cmd, e, p.x, p.z, t.speed, 2);
             }
         }
+        // `CatTemptGoal.tick`: an unpicked cat may pick the player (1 in 300), a picked one may let go (1 in 250).
+        if let (true, Some(mut r)) = (t.picks_player, rng) {
+            match t.selected {
+                None if r.next_int(reduced(600)) == 0 => t.selected = Some(t.player),
+                Some(_) if r.next_int(reduced(500)) == 0 => t.selected = None,
+                _ => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tempted ocelot that does not trust (`scare`, no `Trusting`): a player 4 blocks away is read, stands still, then steps
+    /// 0.2 block toward the animal's far side and scares it; from 6 blocks away on, it does not.
+    #[test]
+    fn a_player_who_moves_close_by_scares_a_tempted_ocelot_off() {
+        let mut t = Tempt {
+            items: crate::items::ItemSet::of(&[]),
+            speed: 0.6,
+            stop: 2.5,
+            range: 10.0,
+            look_y: 95.0,
+            calm: 100,
+            drift: false,
+            scare: true,
+            scare_at: [4.5, 1.0, 0.5],
+            scare_look: (0.0, 0.0),
+            picks_player: false,
+            selected: None,
+            calm_until: 0,
+            paused_at: 0,
+            player: 1,
+            aim: (i32::MIN, 0),
+            slot: 0,
+        };
+        let at = Vec3::new(0.5, 1.0, 0.5);
+        let p = |x: f64| Player { id: 1, x, y: 1.0, z: 0.5, ..Default::default() };
+        assert!(!scared(&mut t, at, &p(4.5)), "standing still: the goal goes on");
+        assert!(scared(&mut t, at, &p(4.7)), "moved 0.2 block at 4 blocks: the goal ends");
+        assert!(!scared(&mut t, at, &p(7.5)), "6 blocks away or more: nothing scares it");
+        assert!(!scared(&mut t, at, &p(7.7)), "still far, moved again: nothing scares it");
+    }
+}
+
+#[cfg(test)]
+mod herd_tests {
+    use super::*;
+    use crate::behaviours::avoid_entity::{self, Avoid};
+    use crate::species::Config;
+
+    static TEMPT: tempt::Params = tempt::Params { speed: 0.6, items: &["minecraft:cod"], scare: true, ..tempt::Params::DEFAULT };
+    static AVOID: avoid_entity::Params = avoid_entity::Params { what: Avoid::Player, max_dist: 16.0, walk: 0.8, sprint: 1.33, ..avoid_entity::Params::DEFAULT };
+    static TEMPT_ONLY: [Entry; 1] = [Entry::new(&MODULE, 3, &TEMPT)];
+    static TEMPT_AND_AVOID: [Entry; 2] = [Entry::new(&MODULE, 3, &TEMPT), Entry::new(&avoid_entity::MODULE, 4, &AVOID)];
+
+    /// An animal of the process's species whose goals are `entries` (the species table is not changed), settled on the ground.
+    fn herd_with(entries: &'static [Entry]) -> (Herd, Entity) {
+        let mut h = Herd::with_slab_awake(20, false, false);
+        let mut sp = *species();
+        sp.goals = Config { entries };
+        let e = spawn_species(&mut h.world, &sp, 0.5, 0.5, 7);
+        h.world.entity_mut(e).remove::<crate::brain::Brain>();
+        for _ in 0..20 {
+            h.tick();
+        }
+        (h, e)
+    }
+    fn put_player(h: &mut Herd, x: f64, z: f64, yaw: f32, pitch: f32, holding: bool) {
+        let main = if holding { crate::items::item_id("minecraft:cod") } else { 0 };
+        h.world.resource_mut::<Online>().set(Player { id: 1, x, y: 1.0, z, main, off: 0, yaw, pitch, ..Default::default() });
+    }
+    fn gap(h: &Herd, e: Entity, x: f64, z: f64) -> f64 {
+        let p = h.world.get::<Pos>(e).unwrap().0;
+        (p.x - x).hypot(p.z - z)
+    }
+
+    /// A still player 5 blocks away, looking straight ahead (yaw and pitch 0, the memo's start): the tempted animal walks toward
+    /// it and is not scared off (vanilla reaches 2.1 blocks in 20 ticks with an ocelot: not reproduced here, the species is the process default).
+    #[test]
+    fn a_still_player_at_five_blocks_is_approached() {
+        let (mut h, e) = herd_with(&TEMPT_ONLY);
+        put_player(&mut h, 5.5, 0.5, 0.0, 0.0, true);
+        for _ in 0..20 {
+            h.tick();
+        }
+        assert!(h.world.get::<Tempting>(e).is_some(), "the tempt ended with a still player");
+        let d = gap(&h, e, 5.5, 0.5);
+        assert!(d < 5.0, "no approach: {d:.2} blocks left after 20 ticks");
+    }
+
+    /// A tempted animal and a player 4 blocks away who steps 0.3 block sideways: the scare ends the tempt, and the avoid goal
+    /// (asked again by the selector while the player is in range) runs from the player at once.
+    #[test]
+    fn a_tempted_animal_scared_off_runs_from_the_player_that_scared_it() {
+        let (mut h, e) = herd_with(&TEMPT_AND_AVOID);
+        put_player(&mut h, 4.5, 0.5, 0.0, 0.0, true);
+        for _ in 0..3 {
+            h.tick();
+        }
+        assert!(h.world.get::<Tempting>(e).is_some(), "not tempted at 4 blocks");
+        put_player(&mut h, 4.5, 0.8, 0.0, 0.0, true);
+        for _ in 0..4 {
+            h.tick();
+        }
+        assert!(h.world.get::<Tempting>(e).is_none(), "the scare did not end the tempt");
+        assert!(h.world.get::<avoid_entity::Avoiding>(e).is_some(), "no run from the player that scared it");
     }
 }

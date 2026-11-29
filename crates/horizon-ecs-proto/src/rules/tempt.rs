@@ -39,3 +39,22 @@ pub fn calm_left(calm_until: u64, now: u64) -> u64 {
 pub fn runs_this_tick(now: u64, phase: u64) -> bool {
     !((now + phase) % 2 == 1 && now > 1)
 }
+
+/// `TemptGoal.canContinueToUse` with `canScare`: a player under 6 blocks (`d2` squared) that moved more than 0.1 block
+/// (`moved2`, squared) or turned more than 5 degrees (`dpitch`, `dyaw`) scares the animal off.
+pub fn frightened(d2: f64, moved2: f64, dpitch: f64, dyaw: f64) -> bool {
+    d2 < 36.0 && (moved2 > 0.010000000000000002 || dpitch.abs() > 5.0 || dyaw.abs() > 5.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frightened;
+
+    #[test]
+    fn a_moving_player_close_by_scares() {
+        assert!(frightened(30.0, 0.2 * 0.2, 0.0, 0.0));
+        assert!(!frightened(30.0, 0.05 * 0.05, 3.0, 0.0));
+        assert!(frightened(30.0, 0.0, 6.0, 0.0));
+        assert!(!frightened(40.0, 1.0, 0.0, 0.0));
+    }
+}

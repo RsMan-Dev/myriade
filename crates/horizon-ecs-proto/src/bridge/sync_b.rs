@@ -72,6 +72,11 @@ pub(crate) fn panda_flags(w: &World, e: Entity) -> Option<SyncValue> {
     w.get::<panda_state::PandaState>(e).filter(|p| p.flags != 0).map(|p| SyncValue::Byte(p.flags as i8))
 }
 
+/// Bat.DATA_ID_FLAGS (index 16, default 0): bit 0 while it hangs (`FLAG_RESTING`), set by `setResting`; 0 is sent too, since a missing entry sends no default.
+pub(crate) fn bat_flags(w: &World, e: Entity) -> Option<SyncValue> {
+    Some(SyncValue::Byte(u8::from(w.get::<crate::behaviours::bat_flutter::Hanging>(e).is_some()) as _))
+}
+
 /// PolarBear.DATA_STANDING_ID: the bear rears up.
 pub(crate) fn polar_bear_standing(w: &World, e: Entity) -> Option<SyncValue> {
     w.get::<random_stand::Standing>(e).map(|_| SyncValue::Bool(true))
