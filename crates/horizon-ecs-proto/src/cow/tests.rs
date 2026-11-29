@@ -665,3 +665,29 @@ fn a_stone_thrown_up_under_a_ceiling_needs_its_sync_at_the_bump() {
     }
     assert!(bumped, "the item bumps the ceiling");
 }
+
+/// `ItemEntity.tick`: a stone in water needs its sync at every tick (`updateFluidInteraction`); a stone at rest on dry ground does not.
+#[test]
+fn a_stone_in_water_needs_its_sync_each_tick_and_a_resting_one_does_not() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let at = horizon_core::geometry::Vec3::new(0.5, 69.0, 0.5);
+    let stack = || myriade_engine_lib::items::ItemStack::new("minecraft:stone", 1);
+    let mut wet = Herd::with_slab_awake(1, false, false);
+    wet.set_block(0, 69, 0, "minecraft:water");
+    let e = crate::item::drop_item(&mut wet.world, stack(), at, horizon_core::geometry::Vec3::ZERO, 0);
+    for _ in 0..5 {
+        wet.world.entity_mut(e).remove::<MotionSync>();
+        wet.tick();
+        assert!(wet.world.get::<MotionSync>(e).is_some_and(|m| m.needs_sync), "a stone in water is synced");
+    }
+    let mut dry = Herd::with_slab_awake(1, false, false);
+    dry.set_block(0, 68, 0, "minecraft:stone");
+    let e = crate::item::drop_item(&mut dry.world, stack(), horizon_core::geometry::Vec3::new(0.5, 69.0, 0.5), horizon_core::geometry::Vec3::ZERO, 0);
+    for _ in 0..30 {
+        dry.world.entity_mut(e).remove::<MotionSync>();
+        dry.tick();
+    }
+    assert!(dry.world.get::<MotionSync>(e).is_none_or(|m| !m.needs_sync), "a resting stone is not synced");
+}

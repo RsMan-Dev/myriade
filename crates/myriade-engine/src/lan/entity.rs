@@ -541,8 +541,14 @@ impl ServerEntity {
     fn send_changes(&mut self, e: &EntityState, riding: &Riding, now: u32, out: &mut Vec<play::Clientbound>) {
         // The ticks since the last call count in `tick` as they passed (the call's own is added below, as vanilla's `tickCount`).
         let elapsed = now.saturating_sub(self.synced_at).max(1);
+        let before = self.tick;
         self.tick = self.tick.wrapping_add(elapsed.saturating_sub(1));
         self.synced_at = now;
+        // The last update tick skipped by the gap (vanilla visits every tick and resets the step count on it).
+        let skipped_due = (elapsed > 1 && self.interval != 0)
+            .then(|| self.tick.checked_sub(1).map(|last| last / self.interval * self.interval))
+            .flatten()
+            .filter(|&due| due >= before);
         if let Some(steps) = &e.minecart_steps {
             self.minecart_steps.extend_from_slice(steps);
         } else {
@@ -559,7 +565,13 @@ impl ServerEntity {
         // last step, and a step where the entity bounced (Entity.syncPosition,
         // which only living entities' movement sets).
         if e.stepped {
-            self.ticks_since_step += elapsed as i32;
+            match skipped_due {
+                Some(due) => {
+                    self.ticks_since_step = (self.tick - due) as i32;
+                    self.tracked_steps.clear();
+                }
+                None => self.ticks_since_step += elapsed as i32,
+            }
             if e.sync_position {
                 self.add_step(e.position);
             }
@@ -2367,21 +2379,18 @@ mod tests {
 
     /// `SteppedInterpolationTracker.updateTracking` counts a tick per tick, not per call: calls every 3 ticks count 3 each, and a bounce
     /// step resets the count.
+    /// `SteppedInterpolationTracker`: a still entity on an interval of 3 whose calls skip from tick 1 to tick 61 has its step at 3 ticks,
+    /// the last due tick being visited by vanilla (the step count restarts there), not 60.
     #[test]
-    fn a_stepped_entity_counts_the_ticks_between_its_calls() {
+    fn a_stepped_entity_skipping_its_due_ticks_counts_three() {
         let mut e = state(0.3);
         e.stepped = true;
-        let mut s = ServerEntity::new(&e, Some(100), &Riding::default(), 10);
+        let mut s = ServerEntity::new(&e, Some(100), &Riding::default(), 1);
+        s.interval = 3;
         let mut out = Vec::new();
-        s.send_changes(&e, &Riding::default(), 10, &mut out);
-        assert_eq!(s.ticks_since_step, 0);
-        s.send_changes(&e, &Riding::default(), 13, &mut out);
+        s.send_changes(&e, &Riding::default(), 1, &mut out);
+        s.send_changes(&e, &Riding::default(), 61, &mut out);
         assert_eq!(s.ticks_since_step, 3);
-        s.send_changes(&e, &Riding::default(), 16, &mut out);
-        assert_eq!(s.ticks_since_step, 6);
-        e.sync_position = true;
-        s.send_changes(&e, &Riding::default(), 19, &mut out);
-        assert_eq!(s.ticks_since_step, 0);
     }
 
     /// `Entity.markHurt` (`hurtMarked`) sends the velocity at the end of the tick, after the data: `[Motion, EntityData, Motion]` for a knock
