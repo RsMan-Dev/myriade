@@ -283,4 +283,34 @@ mod tests {
         let names: Vec<String> = profs.iter().map(|&p| crate::behaviours::trade_offers::profession_name(&h.world, p)).collect();
         assert!(names.iter().any(|n| n == "minecraft:armorer"), "professions {profs:?} named {names:?}");
     }
+
+    /// `/summon zombie_villager` with a farmer `VillagerData`: the profession holds after ticks, and the save writes it back, with `Xp` 0.
+    #[test]
+    fn a_summoned_farmer_stays_a_farmer_and_saves_as_one() {
+        let Some((mut h, _)) = world() else {
+            eprintln!("skipped: HORIZON_TEST_RESOURCES unset");
+            return;
+        };
+        trade_data(&mut h);
+        let table = h.world.resource::<SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:zombie_villager").unwrap();
+        let e = spawn_species(&mut h.world, &sp, 4.5, 4.5, 37);
+        h.world.get_mut::<ActiveUntil>(e).unwrap().0 = u64::MAX;
+        let mut data = Compound::new();
+        data.insert("type".into(), Tag::String(JavaString::from("minecraft:plains")));
+        data.insert("profession".into(), Tag::String(JavaString::from("minecraft:farmer")));
+        data.insert("level".into(), Tag::Int(1));
+        let mut patch = Compound::new();
+        patch.insert("VillagerData".into(), Tag::Compound(data));
+        assert!(crate::nbt::merge(&mut h.world, e, &patch));
+        for _ in 0..5 {
+            h.tick();
+        }
+        let d = h.world.get::<crate::bridge::sync_a::ZombieVillagerData>(e).expect("a zombie villager").0;
+        assert_eq!(crate::bridge::sync_a::PROFESSION_IDS[d[1] as usize], "farmer", "profession after the ticks");
+        let saved = crate::nbt::save(&h.world, e).expect("saved");
+        let Some(Tag::Compound(v)) = saved.get(&JavaString::from("VillagerData")) else { panic!("no VillagerData in the save") };
+        assert_eq!(v.get(&JavaString::from("profession")), Some(&Tag::String(JavaString::from("minecraft:farmer"))));
+        assert_eq!(saved.get(&JavaString::from("Xp")), Some(&Tag::Int(0)));
+    }
 }
