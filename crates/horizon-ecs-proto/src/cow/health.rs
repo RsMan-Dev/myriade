@@ -450,6 +450,25 @@ pub struct Dying {
     pub health: f32,
 }
 
+/// `Entity.needsSync` (a knockback changed the velocity) and `Entity.hurtMarked` (`markHurt`, at each hurt): what the tracker sends of
+/// the velocity, read and cleared by the host's tracker.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct MotionSync {
+    pub needs_sync: bool,
+    pub sync_velocity: bool,
+}
+
+/// Sets the marks of `e`; an entity that is gone keeps none.
+fn mark_motion(w: &mut World, e: Entity, needs: bool, hurt: bool) {
+    let Ok(mut em) = w.get_entity_mut(e) else { return };
+    if let Some(mut m) = em.get_mut::<MotionSync>() {
+        m.needs_sync |= needs;
+        m.sync_velocity |= hurt;
+        return;
+    }
+    em.insert(MotionSync { needs_sync: needs, sync_velocity: hurt });
+}
+
 /// The vanilla damage type's name of a hit (`DamageTypes`): a player's or a creature's blow is `player_attack` or `mob_attack`.
 pub fn cause_name(cause: Cause, by: Option<crate::targeting::Who>) -> &'static str {
     match cause {
@@ -587,7 +606,9 @@ pub(crate) fn apply_damage<const LATE: bool>(
             continue;
         };
         // A stack that resists fire or explosions takes no such hit, and no event of it.
+        // `hurtServer` returns at once when `isDeadOrDying`: a second blow of the same batch on a creature it already killed is refused.
         if dying
+            || h.0 <= 0.0
             || dead.contains(e)
             || (hit.cause.is_fire() && immune.is_some_and(|i| i.has(crate::effects::IMMUNE_FIRE)))
             || (hit.cause == Cause::Blast && blast_resist)
@@ -701,16 +722,14 @@ pub(crate) fn apply_damage<const LATE: bool>(
         if let Some(who) = hit.by {
             commands.queue(move |w: &mut World| crate::behaviours::gossip::hurt_by(w, e, &who));
         }
-        if h.0 <= 0.0 {
-            // A totem may save it, the host may keep it `Dying`: `using::lethal` ends the hit once the commands run.
-            let (damage, at, left) = (hit.damage, [pos.0.x, pos.0.y, pos.0.z], h.0);
-            commands.queue(move |w: &mut World| crate::sound_slots::death(w, e));
-            commands.queue(move |w: &mut World| crate::using::lethal(w, e, damage, by_who, at, left));
-            continue;
-        }
+        // `actuallyHurt` and the knockback happen on a fatal hit too; the death follows them (`die`), and it plays its own sound.
+        let lethal = h.0 <= 0.0;
         hurts.0.push(e);
         kinds.0.push(hit.cause);
-        commands.queue(move |w: &mut World| crate::sound_slots::hurt(w, e));
+        commands.queue(move |w: &mut World| mark_motion(w, e, false, true));
+        if !lethal {
+            commands.queue(move |w: &mut World| crate::sound_slots::hurt(w, e));
+        }
         events.hurt.push(e);
         if let Ok(&crate::bridge::ids::NetId(id)) = netids.get(e) {
             let cause = match hit.by {
@@ -768,6 +787,7 @@ pub(crate) fn apply_damage<const LATE: bool>(
                 let y = if c.on_ground { (v.0.y / 2.0 + power).min(0.4) } else { v.0.y };
                 v.0 = Vec3::new(v.0.x / 2.0 - kx, y, v.0.z / 2.0 - kz);
                 commands.entity(e).insert(Moving);
+                commands.queue(move |w: &mut World| mark_motion(w, e, true, false));
             }
             // `causeExtraKnockback`: a second push along `(x, z)`, its power cut by the same resistance, after the default one.
             if let Some((sx, sz, extra)) = hit.extra {
@@ -777,8 +797,15 @@ pub(crate) fn apply_damage<const LATE: bool>(
                     let y = if c.on_ground { (v.0.y / 2.0 + p).min(0.4) } else { v.0.y };
                     v.0 = Vec3::new(v.0.x / 2.0 - sx / l * p, y, v.0.z / 2.0 - sz / l * p);
                     commands.entity(e).insert(Moving);
+                    commands.queue(move |w: &mut World| mark_motion(w, e, true, false));
                 }
             }
+        }
+        // A totem may save it, the host may keep it `Dying`: `using::lethal` ends the hit once the commands run.
+        if lethal {
+            let (damage, at, left) = (hit.damage, [pos.0.x, pos.0.y, pos.0.z], h.0);
+            commands.queue(move |w: &mut World| crate::sound_slots::death(w, e));
+            commands.queue(move |w: &mut World| crate::using::lethal(w, e, damage, by_who, at, left));
         }
     }
 }

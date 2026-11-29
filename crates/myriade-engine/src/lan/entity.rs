@@ -116,6 +116,8 @@ pub struct EntityState {
     pub horizontal_collision: bool,
     /// `Entity.needsSync`: send its changes this tick, due or not.
     pub needs_sync: bool,
+    /// `Entity.hurtMarked`: a hurt marked the velocity, which goes out after the changes of the tick (`ServerEntity.sendChanges`).
+    pub sync_velocity: bool,
     /// `Entity.syncPosition`: a living entity bounced this tick; where it is
     /// becomes a step of the next move sent (`SteppedInterpolationTracker`).
     pub sync_position: bool,
@@ -173,6 +175,7 @@ impl EntityState {
         self.vertical_collision = false;
         self.horizontal_collision = false;
         self.needs_sync = false;
+        self.sync_velocity = false;
         self.sync_position = false;
         self.stepped = false;
         self.idle = false;
@@ -331,6 +334,8 @@ struct ServerEntity {
     attributes: Vec<AttributeSnapshot>,
     was_on_ground: bool,
     tick: u32,
+    /// The level tick of the last `send_changes` (or of the creation): the ticks between them count in `tick`.
+    synced_at: u32,
     teleport_delay: u32,
     /// lastPassengers, and wasRiding: a passenger's position isn't synced,
     /// and the first update after it dismounts is a full position sync.
@@ -423,7 +428,7 @@ fn full_precision_required(e: &EntityState, delta: [i64; 3]) -> bool {
 
 impl ServerEntity {
     /// `new ServerEntity`: the entity as it is when it joins the level.
-    fn new(e: &EntityState, kind: Option<i32>, riding: &Riding) -> Self {
+    fn new(e: &EntityState, kind: Option<i32>, riding: &Riding, now: u32) -> Self {
         let (range, interval, track_deltas) = tracking::settings(&e.kind);
         Self {
             tracked: Arc::new(Tracked {
@@ -448,6 +453,7 @@ impl ServerEntity {
             attributes: e.attributes.clone(),
             was_on_ground: e.on_ground,
             tick: 0,
+            synced_at: now,
             teleport_delay: 0,
             passengers: riding.passengers(e.id).to_vec(),
             was_riding: false,
@@ -529,7 +535,10 @@ impl ServerEntity {
     /// rotation every update interval (positions at least every 60 ticks, a
     /// full position sync every 400 or when the entity lands or leaves the
     /// ground), velocity for types that track it, changed data at once.
-    fn send_changes(&mut self, e: &EntityState, riding: &Riding, out: &mut Vec<play::Clientbound>) {
+    fn send_changes(&mut self, e: &EntityState, riding: &Riding, now: u32, out: &mut Vec<play::Clientbound>) {
+        // The ticks since the last call count in `tick` as they passed (the call's own is added below, as vanilla's `tickCount`).
+        self.tick = self.tick.wrapping_add(now.saturating_sub(self.synced_at).saturating_sub(1));
+        self.synced_at = now;
         if let Some(steps) = &e.minecart_steps {
             self.minecart_steps.extend_from_slice(steps);
         } else {
@@ -706,6 +715,11 @@ impl ServerEntity {
             }
             self.send_dirty(e, dirty, out);
             self.send_head(e, out);
+        }
+        // `ServerEntity.sendChanges`: a hurt marked the velocity, which goes out at the end of the tick.
+        if e.sync_velocity {
+            self.velocity = e.velocity;
+            out.push(play::Clientbound::SetEntityMotion(SetEntityMotion { id: e.id, velocity: e.velocity }));
         }
         self.tick += 1;
         self.send_equipment(e, out);
@@ -1140,7 +1154,7 @@ impl Entities {
             if self.states.contains_key(&e.id) {
                 continue;
             }
-            let mut s = ServerEntity::new(e, kind(&e.kind), riding);
+            let mut s = ServerEntity::new(e, kind(&e.kind), riding, self.tick);
             s.seen = self.tick;
             // Pairing has already happened by the time the next pass runs.
             s.added = false;
@@ -1309,7 +1323,7 @@ impl Entities {
                     added = true;
                     let slot = self
                         .states
-                        .insert(e.id, ServerEntity::new(e, kind(&e.kind), riding));
+                        .insert(e.id, ServerEntity::new(e, kind(&e.kind), riding, self.tick));
                     self.states.met_new(e.id, slot);
                     self.states.at_mut(slot)
                 }
@@ -1617,7 +1631,7 @@ impl Entities {
             let (slot, added) = match self.states.meet(e.id) {
                 Some((slot, _)) => (slot, false),
                 None => {
-                    let slot = self.states.insert(e.id, ServerEntity::new(e, kind(&e.kind), riding));
+                    let slot = self.states.insert(e.id, ServerEntity::new(e, kind(&e.kind), riding, self.tick));
                     self.states.met_new(e.id, slot);
                     (slot, true)
                 }
@@ -1645,7 +1659,7 @@ impl Entities {
                 if e.idle && !moved && !e.needs_sync {
                     s.send_leash(e, &mut self.packets);
                 } else {
-                    s.send_changes(e, riding, &mut self.packets);
+                    s.send_changes(e, riding, self.tick, &mut self.packets);
                 }
             }
             s.added = false;
@@ -1737,7 +1751,7 @@ impl Entities {
                 if e.idle && !self.is_moved[index] && !e.needs_sync {
                     s.send_leash(e, &mut self.packets);
                 } else {
-                    s.send_changes(e, riding, &mut self.packets);
+                    s.send_changes(e, riding, self.tick, &mut self.packets);
                 }
             }
             s.added = false;
@@ -1848,7 +1862,7 @@ impl Entities {
                     if e.idle && !is_moved[m.index] && !e.needs_sync {
                         s.send_leash(e, &mut packets);
                     } else {
-                        s.send_changes(e, riding, &mut packets);
+                        s.send_changes(e, riding, self.tick, &mut packets);
                     }
                 }
                 s.added = false;
@@ -1945,6 +1959,7 @@ mod tests {
             horizontal_collision: false,
             needs_sync: false,
             sync_position: false,
+            sync_velocity: false,
             stepped: false,
             idle: false,
             bare: false,
@@ -2113,11 +2128,11 @@ mod tests {
 
     /// The entity as added this tick, then its updates (one a tick).
     fn added(e: &EntityState) -> ServerEntity {
-        ServerEntity::new(e, Some(100), &Riding::default())
+        ServerEntity::new(e, Some(100), &Riding::default(), 0)
     }
     fn changes(s: &mut ServerEntity, e: &EntityState) -> Vec<play::Clientbound> {
         let mut out = Vec::new();
-        s.send_changes(e, &Riding::default(), &mut out);
+        s.send_changes(e, &Riding::default(), 0, &mut out);
         out
     }
 
@@ -2269,6 +2284,41 @@ mod tests {
         // Unchanged: nothing on tick 6.
         changes(&mut s, &e);
         assert!(motion(&changes(&mut s, &e)).is_empty());
+    }
+
+    /// The first pass after a gap counts the ticks it missed: a tracker that started at tick 10 and is called at tick 75 is at tick 64 (a
+    /// multiple of 60 would send a null-delta move at the first call of a fresh tracker).
+    #[test]
+    fn a_first_pass_after_a_gap_does_not_send_a_null_move() {
+        let e = state(0.3);
+        let mut s = ServerEntity::new(&e, Some(100), &Riding::default(), 10);
+        let mut out = Vec::new();
+        s.send_changes(&e, &Riding::default(), 75, &mut out);
+        assert!(!out.iter().any(|p| matches!(p, play::Clientbound::MoveEntityPos(_))), "{out:?}");
+    }
+
+    /// `Entity.markHurt` (`hurtMarked`) sends the velocity at the end of the tick, after the data: `[Motion, EntityData, Motion]` for a knock
+    /// (needsSync) and a hurt on the same tick.
+    #[test]
+    fn a_hurt_sends_its_motion_after_its_data() {
+        let mut s = added(&state(0.0));
+        let mut e = state(0.0);
+        e.meta = vec![(0, serializer::BYTE, Value::Byte(0x02))];
+        e.needs_sync = true;
+        e.sync_velocity = true;
+        e.velocity = [0.2, 0.3, 0.0];
+        let out = changes(&mut s, &e);
+        assert!(
+            matches!(
+                out[..],
+                [
+                    play::Clientbound::SetEntityMotion(_),
+                    play::Clientbound::SetEntityData(_),
+                    play::Clientbound::SetEntityMotion(_)
+                ]
+            ),
+            "{out:?}"
+        );
     }
 
     /// `ServerEntity.getRequiresPrecisePosition` is false for an item, so a

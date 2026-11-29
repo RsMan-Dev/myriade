@@ -20,6 +20,7 @@ impl Game<'_> {
         if !self.ecs.view_state(e, 0, &mut state) {
             return None;
         }
+        self.ecs.clear_motion_sync(e);
         let id = self.ecs.id_for(e, &mut || {
             self.next_entity += 1;
             self.next_entity
@@ -96,7 +97,13 @@ impl Game<'_> {
         if changed.is_empty() && gone.is_empty() {
             return;
         }
+        // `Level.broadcastEntityEvent` goes before the discard of a removed entity: its queued events are sent first.
+        let (sent, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.lan_entity_events).into_iter().partition(|(id, _)| gone.contains(id));
+        self.lan_entity_events = later;
         if let Some(host) = self.lan.as_mut() {
+            for (id, event) in sent {
+                host.hub.entity_event(id, event);
+            }
             host.hub.track_changed(&changed, &gone);
         }
     }

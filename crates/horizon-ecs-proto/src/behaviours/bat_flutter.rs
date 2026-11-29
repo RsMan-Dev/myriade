@@ -347,4 +347,46 @@ mod tests {
         let natural = crate::spawning::born(&mut h.world, &sp, [4.5, 10.0, 4.5], 37, f64::MAX);
         assert!(h.world.get::<Hanging>(natural).is_some(), "a natural bat hangs");
     }
+
+    /// A killed bat ends its death with the smoke (`LivingEntity.tickDeath`: event 60 at deathTime 20, then the removal): the host is told
+    /// `DeathSmoke` at the tick the body goes.
+    #[test]
+    fn a_killed_bat_sends_its_smoke_at_the_end_of_its_death() {
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        let table = h.world.resource::<crate::cow::SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:bat").unwrap();
+        let e = crate::cow::spawn_species(&mut h.world, &sp, 0.5, 0.5, 37);
+        assert!(crate::bridge::ids::bind(&mut h.world, e, 900));
+        crate::tear_down::linger(&mut h.world, e);
+        let mut smokes = Vec::new();
+        for t in 1..=30 {
+            h.tick();
+            for ev in h.world.resource_mut::<crate::goals::Events>().host.drain() {
+                if let crate::host_out::HostEvent::DeathSmoke { .. } = ev {
+                    smokes.push(t);
+                }
+            }
+        }
+        assert_eq!(smokes.len(), 1, "death smoke ticks {smokes:?}");
+    }
+
+    #[test]
+    fn a_bat_killed_by_a_player_blow_hears_its_hurt_before_its_death() {
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        let table = h.world.resource::<crate::cow::SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:bat").unwrap();
+        let e = crate::cow::spawn_species(&mut h.world, &sp, 0.5, 0.5, 37);
+        assert!(crate::bridge::ids::bind(&mut h.world, e, 900));
+        h.world.get_mut::<crate::cow::Health>(e).unwrap().0 = 0.5;
+        h.world.resource_mut::<crate::cow::DamageQueue>().add_by(e, 2.0, (0.5, 0.5), 1);
+        h.tick();
+        let kinds: Vec<&str> = h.drain_host_out().iter().map(|ev| match ev {
+            crate::host_out::HostEvent::Hurt { .. } => "hurt",
+            crate::host_out::HostEvent::Death { .. } => "death",
+            _ => "",
+        }).filter(|k| !k.is_empty()).collect();
+        let hurt = kinds.iter().position(|k| *k == "hurt");
+        let death = kinds.iter().position(|k| *k == "death");
+        assert!(hurt.is_some() && death.is_some_and(|d| hurt.unwrap() < d), "order {kinds:?}");
+    }
 }

@@ -391,7 +391,17 @@ impl EcsLevel {
         let Some(w) = self.world() else { return false };
         let Some(v) = view(w, e) else { return false };
         state::fill(&v, id, w, out);
+        if let Some(m) = w.get::<horizon_ecs_proto::cow::MotionSync>(e) {
+            out.needs_sync = m.needs_sync;
+            out.sync_velocity = m.sync_velocity;
+        }
         true
+    }
+    /// The velocity marks of `e` are read: the tracker sent them (`ServerEntity.sendChanges` clears `needsSync` and `hurtMarked`).
+    pub fn clear_motion_sync(&mut self, e: Entity) {
+        if let Some(mut m) = self.inner.as_mut().and_then(|w| w.world_mut().get_mut::<horizon_ecs_proto::cow::MotionSync>(e)) {
+            *m = horizon_ecs_proto::cow::MotionSync::default();
+        }
     }
     pub fn set_persistent(&mut self, e: Entity) {
         if let Some(w) = self.inner.as_mut() {

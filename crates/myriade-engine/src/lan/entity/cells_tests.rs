@@ -27,6 +27,7 @@ fn entity(id: i32, kind: &str, at: [f64; 2]) -> EntityState {
         horizontal_collision: false,
         needs_sync: false,
         sync_position: false,
+        sync_velocity: false,
         stepped: false,
         idle: false,
         bare: false,
