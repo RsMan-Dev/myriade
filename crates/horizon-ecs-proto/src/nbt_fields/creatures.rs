@@ -45,6 +45,7 @@ fn byte_or_int(t: &Tag) -> bool {
 /// The declared fields, by behaviour: sized (`Size`), creeper (`Fuse`, `ExplosionRadius`, `powered`), wither (`Invul`), llama (`Strength`).
 pub const FIELDS: &[Field] = &[
     Field { key: Cow::Borrowed("VillagerData"), write: write_zombie_data, read: read_zombie_data, accepts: compound, owner: Some(owner::<crate::bridge::sync_a::ZombieVillagerData>) },
+    Field { key: Cow::Borrowed("Xp"), write: write_zombie_xp, read: read_zombie_xp, accepts: accept::int, owner: Some(owner::<crate::bridge::sync_a::ZombieVillagerData>) },
     Field { key: Cow::Borrowed("ConversionTime"), write: write_conversion_time, read: read_conversion_time, accepts: accept::int, owner: Some(owner::<crate::bridge::sync_a::ZombieVillagerData>) },
     Field { key: Cow::Borrowed("ConversionPlayer"), write: write_conversion_player, read: read_conversion_player, accepts: accept::any, owner: Some(owner::<crate::bridge::sync_a::ZombieVillagerData>) },
     Field { key: Cow::Borrowed("Size"), write: write_size, read: read_size, accepts: accept::int, owner: Some(owner::<Size>) },
@@ -446,8 +447,21 @@ fn write_zombie_data(w: &World, e: Entity, c: &mut Compound) {
     m.insert("profession".into(), Tag::String(JavaString::from(format!("minecraft:{}", PROFESSION_IDS[d.0[1] as usize]).as_str())));
     m.insert("level".into(), Tag::Int(d.0[2]));
     c.insert("VillagerData".into(), Tag::Compound(m));
-    // `ZombieVillager.addAdditionalSaveData` always writes `Xp`: a zombie villager makes no trade, so its experience is 0.
-    c.insert("Xp".into(), Tag::Int(0));
+}
+
+/// `ZombieVillager.villagerXp`: the experience of the villager it was, set at its zombification and given to the villager it is cured into.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct ZombieVillagerXp(pub i32);
+
+/// `ZombieVillager.addAdditionalSaveData` always writes `Xp`: 0 unless the villager it was had some.
+fn write_zombie_xp(w: &World, e: Entity, c: &mut Compound) {
+    c.insert("Xp".into(), Tag::Int(w.get::<ZombieVillagerXp>(e).map_or(0, |x| x.0)));
+}
+
+fn read_zombie_xp(w: &mut World, e: Entity, t: &Tag) -> bool {
+    let Tag::Int(x) = t else { return false };
+    w.entity_mut(e).insert(ZombieVillagerXp(*x));
+    true
 }
 
 fn read_zombie_data(w: &mut World, e: Entity, t: &Tag) -> bool {

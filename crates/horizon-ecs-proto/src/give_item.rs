@@ -313,4 +313,29 @@ mod tests {
         assert_eq!(v.get(&JavaString::from("profession")), Some(&Tag::String(JavaString::from("minecraft:farmer"))));
         assert_eq!(saved.get(&JavaString::from("Xp")), Some(&Tag::Int(0)));
     }
+
+    #[test]
+    fn a_summoned_zombie_villager_keeps_its_xp_into_the_cure() {
+        let Some((mut h, e)) = world() else {
+            eprintln!("skipped: HORIZON_TEST_RESOURCES unset");
+            return;
+        };
+        trade_data(&mut h);
+        h.world.entity_mut(e).insert(crate::bridge::sync_a::ZombieVillagerData([2, 5, 1]));
+        let mut patch = Compound::new();
+        patch.insert("ConversionTime".into(), Tag::Int(20));
+        patch.insert("Xp".into(), Tag::Int(37));
+        assert!(crate::nbt::merge(&mut h.world, e, &patch));
+        let saved = crate::nbt::save(&h.world, e).expect("saved");
+        assert_eq!(saved.get(&JavaString::from("Xp")), Some(&Tag::Int(37)), "saved experience");
+        for _ in 0..25 {
+            h.tick();
+            if h.world.get_entity(e).is_err() {
+                break;
+            }
+        }
+        assert!(h.world.get_entity(e).is_err(), "the zombie villager is still there");
+        let xp: Vec<i32> = h.world.query::<&crate::behaviours::trade_offers::Merchant>().iter(&h.world).map(|m| m.trade.xp).collect();
+        assert_eq!(xp, [37], "the cured villager's experience");
+    }
 }

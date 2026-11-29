@@ -115,6 +115,17 @@ fn build(w: &mut World, e: Entity, into: &'static str, keep: ConvertKeep) -> Opt
     let seed = w.get::<cow::Rng>(e).map_or(1, |r| r.0);
 
     let n = cow::spawn_species(w, &sp, pos.x as f64, pos.z as f64, seed);
+    // `ZombieVillager.setVillagerXp` when zombified, `finishConversion` when cured: the experience goes from one villager to the other.
+    if into == "minecraft:zombie_villager"
+        && let Some(x) = w.get::<crate::behaviours::trade_offers::Merchant>(e).map(|m| m.trade.xp)
+    {
+        w.entity_mut(n).insert(crate::nbt_fields::creatures::ZombieVillagerXp(x));
+    }
+    if let Some(x) = w.get::<crate::nbt_fields::creatures::ZombieVillagerXp>(e).map(|x| x.0)
+        && let Some(mut m) = w.get_mut::<crate::behaviours::trade_offers::Merchant>(n)
+    {
+        m.trade.xp = x;
+    }
     w.get_mut::<Pos>(n)?.0 = pos;
     if let Some(y) = yaw {
         w.get_mut::<Yaw>(n)?.0 = y;
