@@ -409,6 +409,49 @@ mod herd_tests {
             })
             .collect()
     }
+    /// The bench (c) as measured in game (6 ocelots in a hollow box of barriers, the player on its floor at (20, 2, 20), holding
+    /// cod, yaw 0): vanilla has all six leave the floor and come to 2.1-2.4 blocks by the tick 80. Crate coordinates are the game
+    /// ones minus (400, 100, 0): stone at y 0, barrier floor at y 1, ceiling at y 4, walls on the four sides.
+    #[test]
+    fn six_ocelots_in_a_barrier_box_all_come_to_a_still_player() {
+        let mut h = Herd::with_slab_awake(20, false, false);
+        for x in 0..=40 {
+            for z in 0..=40 {
+                h.set_block(x, 0, z, "minecraft:stone");
+                // The default level leaves stone ridges at x or z 20 up to y 2: the interior is cleared here.
+                for y in 1..=4 {
+                    let wall = y == 1 || y == 4 || x == 0 || x == 40 || z == 0 || z == 40;
+                    h.set_block(x, y, z, if wall { "minecraft:barrier" } else { "minecraft:air" });
+                }
+            }
+        }
+        let sp = *species_table().0.iter().find(|s| s.name == "minecraft:ocelot").unwrap();
+        let starts = [(25.0, 20.0), (22.5, 24.33), (17.5, 24.33), (15.0, 20.0), (17.5, 15.67), (22.5, 15.67)];
+        let es: Vec<Entity> = starts
+            .iter()
+            .enumerate()
+            .map(|(i, &(x, z))| {
+                let e = spawn_species(&mut h.world, &sp, x, z, 7 + i as u64);
+                h.world.get_mut::<Pos>(e).unwrap().0.y = 1.0;
+                e
+            })
+            .collect();
+        for _ in 0..30 {
+            h.tick();
+        }
+        h.world.resource_mut::<Online>().set(Player { id: 1, x: 20.0, y: 2.0, z: 20.0, main: crate::items::item_id("minecraft:cod"), off: 0, yaw: 0.0, pitch: 0.0, ..Default::default() });
+        for _ in 0..80 {
+            h.tick();
+        }
+        let r: Vec<(f64, f64)> = es
+            .iter()
+            .map(|&e| {
+                let p = h.world.get::<Pos>(e).unwrap().0;
+                (p.y, (p.x - 20.0).hypot(p.z - 20.0))
+            })
+            .collect();
+        assert!(r.iter().all(|&(y, d)| y >= 2.0 && d < 2.5), "not all six came out to a still player: {r:?}");
+    }
     /// Six ocelots on open ground, a still player holding the fish looking straight ahead: all come to less than 2.5 blocks
     /// by the tick 80 (vanilla's bench: 2.1 between the ticks 20 and 80).
     #[test]
