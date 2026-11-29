@@ -54,6 +54,8 @@ pub struct Tempt {
     pub paused_at: u64,
     pub player: u32,
     pub aim: (i32, i32),
+    /// The first pass after `start` (`GoalSelector.tick` ticks the goal once without asking `canContinueToUse`): not scared.
+    pub started: bool,
     /// The rank of the entry in the selector.
     pub slot: u8,
 }
@@ -81,7 +83,7 @@ fn equip(w: &mut World, e: Entity, inst: Inst, p: &'static (dyn std::any::Any + 
     let p = params::<Params>(p);
     let items = crate::items::ItemSet::of(p.items);
     let range = crate::attr_mod::read(w, e, "tempt_range", p.range);
-    let t = Tempt { items, speed: p.speed, stop: p.stop, range, look_y: p.look_y, calm: p.calm, drift: p.drift, scare: p.scare, scare_at: [0.0; 3], scare_look: (0.0, 0.0), picks_player: p.picks_player, selected: None, calm_until: 0, paused_at: 0, player: 0, aim: (i32::MIN, 0), slot: inst.slot };
+    let t = Tempt { items, speed: p.speed, stop: p.stop, range, look_y: p.look_y, calm: p.calm, drift: p.drift, scare: p.scare, scare_at: [0.0; 3], scare_look: (0.0, 0.0), picks_player: p.picks_player, selected: None, calm_until: 0, paused_at: 0, player: 0, aim: (i32::MIN, 0), started: false, slot: inst.slot };
     match w.get_mut::<Tempts>(e) {
         Some(mut ts) => {
             debug_assert_eq!(ts.0.len(), inst.nth as usize);
@@ -178,6 +180,7 @@ fn start(w: &mut World, e: Entity, inst: Inst) {
     let at = w.resource::<Online>().get(id).map(|p| [p.x, p.y, p.z]);
     let t = &mut w.get_mut::<Tempts>(e).unwrap().0[inst.nth as usize];
     t.aim = (i32::MIN, 0);
+    t.started = true;
     if let Some(at) = at {
         t.scare_at = at;
     }
@@ -259,6 +262,7 @@ fn tempt_run(
             continue;
         }
         let Some(t) = ts.0.get_mut(inst.0 as usize) else { continue };
+        let first = std::mem::take(&mut t.started);
         let max_d = tempt_reach(t.range).powi(2);
         let p = on.get(t.player).filter(|p| p.holds_any(t.items) && d2(Vec3::new(p.x, p.y, p.z), pos.0) <= max_d);
         let Some(p) = p else {
@@ -266,7 +270,7 @@ fn tempt_run(
             continue;
         };
         // `Ocelot.OcelotTemptGoal.canScare`: not while trusting; `CatTemptGoal.canScare`: not for the picked player.
-        if t.scare && trusting.is_none() && t.selected != Some(p.id) && scared(t, pos.0, &p) {
+        if t.scare && !first && trusting.is_none() && t.selected != Some(p.id) && scared(t, pos.0, &p) {
             reqs.0.push(Req::End(e, t.slot));
             continue;
         }
@@ -324,6 +328,7 @@ mod tests {
             paused_at: 0,
             player: 1,
             aim: (i32::MIN, 0),
+            started: false,
             slot: 0,
         };
         let at = Vec3::new(0.5, 1.0, 0.5);
@@ -412,7 +417,8 @@ mod herd_tests {
     /// The bench (c) as measured in game (6 ocelots in a hollow box of barriers, the player on its floor, holding cod, yaw 0): vanilla
     /// has all six leave the floor and come to 2.1-2.4 blocks by the tick 80. `floor` is the barrier floor's y: stone under it, the
     /// ceiling 3 blocks above, walls on the four sides. Returns (y, distance to the player) of the six at the tick 80.
-    fn barrier_box_arrivals(floor: i32) -> Vec<(f64, f64)> {
+    /// The box with the six ocelots placed and the player online: the tick 0 of the walk (the player's event).
+    fn barrier_box_setup(floor: i32, yaw: f32) -> (Herd, Vec<Entity>) {
         let mut h = Herd::with_slab_awake(20, false, false);
         for x in 0..=40 {
             for z in 0..=40 {
@@ -443,7 +449,11 @@ mod herd_tests {
             h.tick();
         }
         let py = f64::from(floor + 1);
-        h.world.resource_mut::<Online>().set(Player { id: 1, x: 20.0, y: py, z: 20.0, main: crate::items::item_id("minecraft:cod"), off: 0, yaw: 0.0, pitch: 0.0, ..Default::default() });
+        h.world.resource_mut::<Online>().set(Player { id: 1, x: 20.0, y: py, z: 20.0, main: crate::items::item_id("minecraft:cod"), off: 0, yaw, pitch: 0.0, ..Default::default() });
+        (h, es)
+    }
+    fn barrier_box_arrivals(floor: i32, yaw: f32) -> Vec<(f64, f64)> {
+        let (mut h, es) = barrier_box_setup(floor, yaw);
         for _ in 0..80 {
             h.tick();
         }
@@ -456,14 +466,28 @@ mod herd_tests {
     }
     #[test]
     fn six_ocelots_in_a_barrier_box_all_come_to_a_still_player() {
-        let r = barrier_box_arrivals(1);
+        let r = barrier_box_arrivals(1, 0.0);
         assert!(r.iter().all(|&(y, d)| y >= 2.0 && d < 2.5), "not all six came out to a still player: {r:?}");
     }
     /// The same box with its floor at y 60 (the game's height, not the crate's y 1): the ground under it is the stone at y 59.
     #[test]
     fn six_ocelots_in_a_barrier_box_at_sixty_all_come_to_a_still_player() {
-        let r = barrier_box_arrivals(60);
+        let r = barrier_box_arrivals(60, 0.0);
         assert!(r.iter().all(|&(y, d)| y >= 61.0 && d < 2.5), "not all six came out to a still player at y 60: {r:?}");
+    }
+
+    #[test]
+    fn six_ocelots_in_a_barrier_box_at_one_hundred_one_facing_ninety_come_out() {
+        let (mut h, es) = barrier_box_setup(101, 90.0);
+        for _ in 0..10 {
+            h.tick();
+        }
+        let high = es.iter().all(|&e| h.world.get::<Pos>(e).is_some_and(|p| p.0.y > 101.5));
+        for _ in 10..100 {
+            h.tick();
+        }
+        let alive = es.iter().filter(|&&e| h.world.get::<Pos>(e).is_some()).count();
+        assert!(high && alive == 6, "not all six above y 101.5 at 10 ticks, or not all alive at 100: high {high}, alive {alive}");
     }
 
     #[test]
@@ -626,5 +650,20 @@ mod herd_tests {
         }
         assert!(h.world.get::<Tempting>(e).is_none(), "the scare did not end the tempt");
         assert!(h.world.get::<avoid_entity::Avoiding>(e).is_some(), "no run from the player that scared it");
+    }
+    /// A tempted animal that has stopped near the player loses the tempt when the player turns its head by more than 5 degrees.
+    #[test]
+    fn a_stopped_tempted_animal_turned_away_from_loses_the_tempt() {
+        let (mut h, e) = herd_with("minecraft:ocelot", &TEMPT_ONLY);
+        put_player(&mut h, 2.5, 0.5, 0.0, 0.0, true);
+        for _ in 0..30 {
+            h.tick();
+        }
+        assert!(h.world.get::<Tempting>(e).is_some(), "not tempted at 2 blocks");
+        put_player(&mut h, 2.5, 0.5, 10.0, 0.0, true);
+        for _ in 0..4 {
+            h.tick();
+        }
+        assert!(h.world.get::<Tempting>(e).is_none(), "a turned head did not end the tempt of a stopped animal");
     }
 }
