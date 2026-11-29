@@ -451,7 +451,8 @@ impl ServerEntity {
             minecart_steps: e.minecart_steps.clone().unwrap_or_default(),
             tracked_steps: Vec::new(),
             ticks_since_step: -1,
-            meta: e.meta.clone(),
+            // Nothing sent yet: the first `send_changes` after the pairing sends every entry that is not at its default, once more.
+            meta: Vec::new(),
             equipment: e.equipment.clone(),
             attributes: e.attributes.clone(),
             was_on_ground: e.on_ground,
@@ -493,7 +494,7 @@ impl ServerEntity {
             data: e.data,
         }));
         // The entries at their default are left out (`getNonDefaultValues`): the client already holds it.
-        let values: Vec<_> = self.meta.iter().filter(|m| default_value(e, m.0, m.1).as_ref() != Some(&m.2)).cloned().collect();
+        let values: Vec<_> = e.meta.iter().filter(|m| default_value(e, m.0, m.1).as_ref() != Some(&m.2)).cloned().collect();
         if !values.is_empty() {
             out.push(play::Clientbound::SetEntityData(SetEntityData { id: e.id, values }));
         }
@@ -2219,6 +2220,7 @@ mod tests {
             .meta
             .push((13, serializer::BOOLEAN, Value::Bool(true)));
         let mut tracker = added(&powered);
+        changes(&mut tracker, &powered);
         let mut empty = powered.clone();
         empty.meta.clear();
         let mut packets = Vec::new();
@@ -2227,6 +2229,26 @@ mod tests {
             play::Clientbound::SetEntityData(data)
                 if data.values.contains(&(13, serializer::BOOLEAN, Value::Bool(false)))
         )));
+    }
+
+    /// An entry set after the pairing (an item's stack, `ItemEntity.DATA_ITEM`) goes out with the first change, once.
+    #[test]
+    fn an_entry_set_after_the_pairing_is_sent_by_the_first_change_only() {
+        let mut item = state(0.0);
+        item.kind = "minecraft:item".into();
+        let mut tracker = added(&item);
+        let mut spawn = Vec::new();
+        tracker.pairing(&item, 100, &Riding::default(), &mut spawn);
+        // A converted stack with a component (its name), sent as it is.
+        let named = Stack { added: vec![(horizon_protocol::item::component::CUSTOM_NAME, horizon_protocol::item::Component::Int(1))], ..Stack::new(5, 1) };
+        item.meta.push((8, serializer::ITEM_STACK, Value::Item(Some(named.clone()))));
+        let sent = |packets: &[play::Clientbound]| {
+            packets.iter().any(|p| matches!(p,
+                play::Clientbound::SetEntityData(data) if data.values.contains(&(8, serializer::ITEM_STACK, Value::Item(Some(named.clone()))))
+            ))
+        };
+        assert!(sent(&changes(&mut tracker, &item)));
+        assert!(!sent(&changes(&mut tracker, &item)));
     }
 
     #[test]

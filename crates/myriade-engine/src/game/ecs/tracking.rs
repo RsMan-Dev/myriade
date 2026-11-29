@@ -29,6 +29,12 @@ impl Game<'_> {
         // The metadata only when it may have changed (`meta`): an entity that only moved or turned leaves what was sent, as for the attributes.
         if meta {
             self.ecs.metadata(e, &mut state.meta);
+            // An item's stack goes under entry 8 (`ItemEntity.DATA_ITEM`), converted with the registries as the equipment is.
+            if let Some(stack) = self.ecs.ecs().and_then(|w| w.item_stack(e))
+                && let Some(host) = self.lan.as_mut()
+            {
+                state.meta.push((8, serializer::ITEM_STACK, Value::Item(host.hub.stack(&Some(stack)))));
+            }
             // The ECS sends only what differs from the default: a left-out entry goes back to it (air 300 and health 1 are not zero).
             state.zero_defaults = true;
             state.defaults.push((1, serializer::INT, Value::Int(300)));
