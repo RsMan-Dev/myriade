@@ -868,7 +868,7 @@ pub(crate) fn hazard_tick(
     mut wheel: ResMut<Wheel>,
     mut queue: ResMut<DamageQueue>,
     mut events: ResMut<crate::goals::Events>,
-    mut q: Query<(Entity, &Hazard, &mut Frozen, Option<&Burning>, &Pos, &Bounds, &FluidParams, Option<&Immune>, Option<&mut Rng>)>,
+    mut q: Query<(Entity, &Hazard, Option<&mut Frozen>, Option<&Burning>, &Pos, &Bounds, &FluidParams, Option<&Immune>, Option<&mut Rng>)>,
     worn: Query<&crate::equip_stack::Equipment>,
     mut commands: Commands,
 ) {
@@ -926,17 +926,27 @@ pub(crate) fn hazard_tick(
         // `Entity.baseTick`: the powder snow counts only where `canFreeze` (no `IMMUNE_FREEZE` bit).
         // Else it thaws by 2 (`setTicksFrozen(max(0, i - 2))`), here or in `thaw` once out of every hazard.
         if f & HAZ_SNOW != 0 && !immune.is_some_and(|i| i.has(crate::effects::IMMUNE_FREEZE)) && !wears_freeze_immune(&worn, e) {
-            if frozen.0 == 0 {
+            let was = frozen.as_ref().map_or(0, |f| f.0);
+            if was == 0 {
                 commands.entity(e).insert(Thawing);
             }
-            frozen.0 = (frozen.0 + 1).min(140);
+            let next = (was + 1).min(140);
+            match frozen {
+                Some(mut f) => f.0 = next,
+                None => {
+                    commands.entity(e).insert(Frozen(next));
+                }
+            }
             commands.queue(move |w: &mut World| crate::bridge::view::mark(w, e));
             commands.queue(move |w: &mut World| frost_speed(w, e));
-            if frozen.0 >= 140 && now % 40 == 0 {
+            if next >= 140 && now % 40 == 0 {
                 queue.add(e, 1.0, Cause::Freeze);
             }
-        } else if frozen.0 > 0 {
-            frozen.0 = (frozen.0 - 2).max(0);
+        } else if let Some(mut f) = frozen.filter(|f| f.0 > 0) {
+            f.0 = (f.0 - 2).max(0);
+            if f.0 == 0 {
+                commands.entity(e).remove::<Frozen>();
+            }
             commands.queue(move |w: &mut World| crate::bridge::view::mark(w, e));
             commands.queue(move |w: &mut World| frost_speed(w, e));
         }
@@ -977,10 +987,14 @@ fn frost_speed(w: &mut World, e: Entity) {
 }
 
 /// The thaw of a frozen creature out of every hazard (no `Hazard`): only those that carry `Thawing`, so a fixed cost per frozen one.
-pub(crate) fn thaw(mut q: Query<(Entity, &mut Frozen), (With<Thawing>, Without<Hazard>)>, mut commands: Commands) {
-    for (e, mut frozen) in &mut q {
-        frozen.0 = (frozen.0 - 2).max(0);
-        if frozen.0 == 0 {
+pub(crate) fn thaw(mut q: Query<(Entity, Option<&mut Frozen>), (With<Thawing>, Without<Hazard>)>, mut commands: Commands) {
+    for (e, frozen) in &mut q {
+        let next = frozen.as_ref().map_or(0, |f| (f.0 - 2).max(0));
+        if let Some(mut f) = frozen {
+            f.0 = next;
+        }
+        if next == 0 {
+            commands.entity(e).remove::<Frozen>();
             commands.entity(e).remove::<Thawing>();
         }
         commands.queue(move |w: &mut World| crate::bridge::view::mark(w, e));

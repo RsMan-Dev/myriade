@@ -151,7 +151,7 @@ fn a_cow_in_powder_snow_freezes_then_thaws() {
     }
     let (mut herd, e) = frozen_cow();
     herd.set_block(5, 1, 5, "minecraft:powder_snow");
-    let frozen = |herd: &Herd| herd.world.get::<Frozen>(e).map(|f| f.0);
+    let frozen = |herd: &Herd| herd.world.get::<Frozen>(e).map_or(0, |f| f.0);
     let mut seen = Vec::new();
     for _ in 0..3 {
         herd.tick();
@@ -162,7 +162,7 @@ fn a_cow_in_powder_snow_freezes_then_thaws() {
         herd.tick();
         seen.push(frozen(&herd));
     }
-    assert_eq!(seen, [Some(1), Some(2), Some(3), Some(1), Some(0)]);
+    assert_eq!(seen, [1, 2, 3, 1, 0]);
 }
 
 /// A frozen cow in snow at the tick where the frost is 140 and the clock a multiple of 40 takes one freeze hit of 1.0; the next tick none.
@@ -177,7 +177,7 @@ fn a_full_frost_hits_once_on_the_clock_of_forty() {
         herd.tick();
     }
     let max = species().max_health;
-    herd.world.get_mut::<Frozen>(e).unwrap().0 = 139;
+    herd.world.entity_mut(e).insert((Frozen(139), crate::cow::health::Thawing));
     herd.tick();
     assert_eq!(herd.world.get::<Frozen>(e).map(|f| f.0), Some(140));
     // The forty ticks from here hold one clock of forty: one freeze hit, and no second one.
@@ -221,7 +221,7 @@ fn frost_slows_a_frozen_cow_and_the_slow_goes_at_zero() {
     for _ in 0..40 {
         herd.tick();
     }
-    assert_eq!(herd.world.get::<Frozen>(e).map(|f| f.0), Some(0));
+    assert!(herd.world.get::<Frozen>(e).is_none());
     assert!(!has_frost(&herd, e));
 }
 
@@ -238,4 +238,24 @@ fn a_still_cow_gets_powder_snow_placed_under_it() {
     herd.tick();
     herd.tick();
     assert!(herd.world.get::<crate::inside_effects::InPowderSnow>(e).is_some());
+}
+
+/// A cow has no `Frozen` at birth; it gets one with the first frost, which is kept while it is frozen and goes when it thaws to 0.
+#[test]
+fn a_frost_component_exists_only_while_frozen() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let (mut herd, e) = frozen_cow();
+    assert!(herd.world.get::<Frozen>(e).is_none());
+    herd.set_block(5, 1, 5, "minecraft:powder_snow");
+    for _ in 0..3 {
+        herd.tick();
+    }
+    assert_eq!(herd.world.get::<Frozen>(e).map(|f| f.0), Some(3));
+    herd.set_block(5, 1, 5, "minecraft:air");
+    herd.tick();
+    assert_eq!(herd.world.get::<Frozen>(e).map(|f| f.0), Some(1));
+    herd.tick();
+    assert!(herd.world.get::<Frozen>(e).is_none());
 }

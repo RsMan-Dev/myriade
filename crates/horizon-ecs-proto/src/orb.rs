@@ -147,7 +147,6 @@ pub fn spawn_orb(world: &mut World, value: i32, count: u32, at: Vec3, velocity: 
         Sizes { adult: (0.5, 0.5), baby: (0.5, 0.5) },
         Health(5.0),
         HurtAt { at: 0, last: 0.0 },
-        Frozen(0),
         Air(300),
         Resist(0.0),
         Immune(BREATHES_WATER | NO_HURT_COOLDOWN),

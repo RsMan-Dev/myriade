@@ -82,7 +82,6 @@ pub fn living_bundle(sp: &Species) -> impl Bundle {
         Sizes { adult: (sp.width, sp.height), baby: sp.baby },
         Health(sp.max_health),
         HurtAt { at: 0, last: 0.0 },
-        Frozen(0),
         Air(sp.max_air),
         Resist(sp.knockback_resistance),
         Restitution(LIVING_RESTITUTION),
