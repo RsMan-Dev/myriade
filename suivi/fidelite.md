@@ -118,6 +118,23 @@ Expérience : avant correction Myriade 0 pour le loup, le renard, le lapin, l'ar
 | squelette, zombie, vache, mouton, cochon, poule, lapin, enderman, cheval | sons au repos | V | mesure 70 (600 ticks) : ambiance 27 contre 20 (squelette), 21 contre 24 (zombie), 21 contre 17 (vache), 19 contre 19 (mouton), 20 contre 18 (cochon), 20 contre 20 (poule, intervalle 120 conservé), 22 contre 26 (enderman), 10 contre 7 (cheval) |
 | chat | sons au repos | V | sauvage `stray_ambient` 20 contre 20, apprivoisé `ambient` 17 contre 16 et `purreow` 3 contre 4 ; `purr` si amoureux et variante royale (noms vérifiés au jar) non mesurés |
 
+## Suivi réseau d'un objet invoqué (mesures 131 à 140)
+
+Méthode : `/tick rate 2`, ids de la pierre alignés modulo 4 par des `/summon` jetables (sonde et marqueurs tués), bot à 5 blocs, dalle sous la pierre ; temps en ms depuis l'ADD ; N = 2 à 4 essais par case, console `nsum` et `list` relevés à chaque essai.
+
+| Objet | Case | État | Note |
+|---|---|---|---|
+| pierre invoquée (item) | MOVE initial, MOTION au tick 1 | V | mesure 136 : MOVE initial absent et MOTION en trop au tick 1 corrigés (lots 17a, 19A, commit 2d756e77c2) |
+| pierre invoquée | repos : MOVE au lieu de SYNC | V | mesures 137 et 139 : SYNC absolu par collision verticale (lot 20) ; décalage d'un tick corrigé, console après le tick et entités fraîches appariées (lot 21, commit 2d756e77c2) |
+| pierre invoquée | DATA_ITEM (entrée 8) | V | mesure 140 : entrée 8 envoyée au pairing et renvoyée au premier send_changes, pile nommée comprise (lot 22, commit e2d82beac2) |
+| pierre invoquée | suivi sous tick freeze | ? | à vérifier : gelé avant le lot 18, qui sort le suivi ECS du drapeau running |
+| pierre invoquée | sections des invités | ? | lu dans le code, non mesuré : sections des invités suivies avec un tick de retard |
+| pierre invoquée | phase du repos | ? | lu dans le code, non mesuré : phase par Uid pour un objet né dans le step (butin, fusion) |
+| pierre invoquée | ADD d'une entité née dans le step | ? | lu dans le code, non mesuré : ADD un tick plus tard |
+| pierre invoquée | coût | ? | non mesuré |
+| tests engine | exécution | ? | non exécutables (cible myriade-engine cassée) ; seule cargo check est vérifiée |
+| console | nsum et list | V | aucune commande perdue sur les 16 essais de la mesure 140 ; aucun DATA en trop (cochon, mouton, vache) |
+
 ## Écarts connus non corrigés
 
 - Intervalles d'ambiance (jar) : `Mob` 80, `Animal` 120 (loup, renard), tortue 200, `HappyGhast` 120 et multiplié par 6 quand il est monté : ce x6 n'est pas porté (écart connu, non corrigé). Les fiches `wolf.rs`, `fox.rs`, `turtle.rs`, `happy_ghast.rs` portent les valeurs du jar, non benchées pour la tortue et le ghast.
