@@ -93,17 +93,39 @@ impl Game<'_> {
                 }
             }
         }
-        let gone = self.ecs.drain_removed();
-        if changed.is_empty() && gone.is_empty() {
-            return;
+        // `ChunkMap.tick`: the entities due at this tick are sent every 60 ticks of their age, changed or not.
+        let due = match self.lan.as_mut() {
+            Some(host) => {
+                let now = host.hub.ticks as u32;
+                host.hub.periodic_due(now)
+            }
+            None => Vec::new(),
+        };
+        for id in due {
+            if !seen.contains(&id)
+                && let Some(e) = self.ecs.entity_of(id as u32)
+                && let Some(mut s) = self.ecs_state(e, false, false)
+            {
+                s.periodic = true;
+                changed.push(s);
+            }
         }
-        // `Level.broadcastEntityEvent` goes before the discard of a removed entity: its queued events are sent first.
-        let (sent, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.lan_entity_events).into_iter().partition(|(id, _)| gone.contains(id));
+        let gone = self.ecs.drain_removed();
+        // `Level.broadcastEntityEvent` goes out at the call, before the sends of the tick: the events of the removed and of the paired
+        // entities go now, the others wait for their AddEntity.
+        let (sent, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.lan_entity_events)
+            .into_iter()
+            .partition(|(id, _)| gone.contains(id) || self.lan.as_ref().is_some_and(|h| h.hub.is_paired(*id)));
         self.lan_entity_events = later;
         if let Some(host) = self.lan.as_mut() {
             for (id, event) in sent {
                 host.hub.entity_event(id, event);
             }
+        }
+        if changed.is_empty() && gone.is_empty() {
+            return;
+        }
+        if let Some(host) = self.lan.as_mut() {
             host.hub.track_changed(&changed, &gone);
         }
     }

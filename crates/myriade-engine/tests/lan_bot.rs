@@ -1099,6 +1099,7 @@ fn guests_see_each_other_and_the_world_entities() {
         needs_sync: false,
         sync_position: false,
         sync_velocity: false,
+        periodic: false,
         stepped: false,
         idle: false,
         bare: false,

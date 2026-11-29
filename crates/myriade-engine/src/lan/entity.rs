@@ -129,6 +129,8 @@ pub struct EntityState {
     /// its changes only if it changed section or needs sync (its lead aside,
     /// which `Leashable` sends at once).
     pub idle: bool,
+    /// Visited by the level's periodic pass (`ChunkMap.tick` sends a tracked entity's changes every 60 ticks of its age): sent even idle.
+    pub periodic: bool,
     /// Where it is, and none of its data: an idle entity no client can pair
     /// with this tick, whose data the tracker then never reads (game/network/lan_idle.rs).
     /// It is never paired.
@@ -179,6 +181,7 @@ impl EntityState {
         self.sync_position = false;
         self.stepped = false;
         self.idle = false;
+        self.periodic = false;
         self.bare = false;
         self.keep_meta = false;
         self.zero_defaults = false;
@@ -1029,6 +1032,10 @@ pub struct Entities {
     /// moves. One the entities' own ticks added waits for the next pass, as
     /// vanilla's waits for the next tick.
     pub synced: Vec<(i32, i32)>,
+    /// The hub tick of the pass in progress: the ages of the states count from it.
+    clock: u32,
+    /// The ids paired at each tick modulo 60, visited each 60 ticks of their age (`enroll`, `periodic_due`).
+    periodic: Vec<Vec<i32>>,
     states: slab::ServerEntities,
     /// The level tick, stamped on every entity still in the level.
     tick: u32,
@@ -1145,16 +1152,18 @@ impl Entities {
     /// belongs to the next pass, including for an arrow that lands meanwhile.
     pub fn pair_after_tick(
         &mut self,
+        now: u32,
         entities: &[EntityState],
         riding: &Riding,
         viewers: &mut [Viewer],
         mut kind: impl FnMut(&str) -> Option<i32>,
     ) {
+        self.clock = now;
         for e in entities {
             if self.states.contains_key(&e.id) {
                 continue;
             }
-            let mut s = ServerEntity::new(e, kind(&e.kind), riding, self.tick);
+            let mut s = ServerEntity::new(e, kind(&e.kind), riding, self.clock);
             s.seen = self.tick;
             // Pairing has already happened by the time the next pass runs.
             s.added = false;
@@ -1210,6 +1219,7 @@ impl Entities {
                 });
             }
             self.states.insert(e.id, s);
+            self.enroll(e.id);
         }
     }
 
@@ -1226,6 +1236,26 @@ impl Entities {
     }
 
     /// Whether the entity `id` is tracked (it was in the last tick's pass).
+    /// Files `id` in the bucket of its first visit: one tick after the pairing, then every 60 ticks.
+    fn enroll(&mut self, id: i32) {
+        if self.periodic.is_empty() {
+            self.periodic = vec![Vec::new(); 60];
+        }
+        self.periodic[(self.clock as usize + 1) % 60].push(id);
+    }
+
+    /// The ids visited at `now`: the bucket of `now % 60`, without the ids that left; they wait for their next visit.
+    pub fn periodic_due(&mut self, now: u32) -> Vec<i32> {
+        if self.periodic.is_empty() {
+            return Vec::new();
+        }
+        let slot = now as usize % 60;
+        let ids = std::mem::take(&mut self.periodic[slot]);
+        let kept: Vec<i32> = ids.into_iter().filter(|id| self.states.contains_key(id)).collect();
+        self.periodic[slot] = kept.clone();
+        kept
+    }
+
     pub fn tracks(&self, id: i32) -> bool {
         self.states.contains_key(&id)
     }
@@ -1292,6 +1322,7 @@ impl Entities {
     ) {
         self.tick = self.tick.wrapping_add(1);
         let now = self.tick;
+        self.clock = now;
         self.probes.clear();
         self.chunks.clear();
         self.chunk_index.clear();
@@ -1323,8 +1354,9 @@ impl Entities {
                     added = true;
                     let slot = self
                         .states
-                        .insert(e.id, ServerEntity::new(e, kind(&e.kind), riding, self.tick));
+                        .insert(e.id, ServerEntity::new(e, kind(&e.kind), riding, self.clock));
                     self.states.met_new(e.id, slot);
+                    self.enroll(e.id);
                     self.states.at_mut(slot)
                 }
             };
@@ -1606,12 +1638,14 @@ impl Entities {
     /// and the clients it leaves lose it. A removed one is taken from every client tracking it.
     pub fn tick_changed(
         &mut self,
+        now: u32,
         changed: &[EntityState],
         gone: &[i32],
         riding: &Riding,
         viewers: &mut [Viewer],
         mut kind: impl FnMut(&str) -> Option<i32>,
     ) {
+        self.clock = now;
         for &id in gone {
             let base = self.states.get(&id).map(|s| s.base);
             for v in viewers.iter_mut() {
@@ -1631,8 +1665,9 @@ impl Entities {
             let (slot, added) = match self.states.meet(e.id) {
                 Some((slot, _)) => (slot, false),
                 None => {
-                    let slot = self.states.insert(e.id, ServerEntity::new(e, kind(&e.kind), riding, self.tick));
+                    let slot = self.states.insert(e.id, ServerEntity::new(e, kind(&e.kind), riding, self.clock));
                     self.states.met_new(e.id, slot);
+                    self.enroll(e.id);
                     (slot, true)
                 }
             };
@@ -1656,10 +1691,10 @@ impl Entities {
             s.by_event = true;
             self.packets.clear();
             if !added {
-                if e.idle && !moved && !e.needs_sync {
+                if e.idle && !moved && !e.needs_sync && !e.periodic {
                     s.send_leash(e, &mut self.packets);
                 } else {
-                    s.send_changes(e, riding, self.tick, &mut self.packets);
+                    s.send_changes(e, riding, self.clock, &mut self.packets);
                 }
             }
             s.added = false;
@@ -1751,7 +1786,7 @@ impl Entities {
                 if e.idle && !self.is_moved[index] && !e.needs_sync {
                     s.send_leash(e, &mut self.packets);
                 } else {
-                    s.send_changes(e, riding, self.tick, &mut self.packets);
+                    s.send_changes(e, riding, self.clock, &mut self.packets);
                 }
             }
             s.added = false;
@@ -1862,7 +1897,7 @@ impl Entities {
                     if e.idle && !is_moved[m.index] && !e.needs_sync {
                         s.send_leash(e, &mut packets);
                     } else {
-                        s.send_changes(e, riding, self.tick, &mut packets);
+                        s.send_changes(e, riding, self.clock, &mut packets);
                     }
                 }
                 s.added = false;
@@ -1960,6 +1995,7 @@ mod tests {
             needs_sync: false,
             sync_position: false,
             sync_velocity: false,
+            periodic: false,
             stepped: false,
             idle: false,
             bare: false,
@@ -2295,6 +2331,22 @@ mod tests {
         let mut out = Vec::new();
         s.send_changes(&e, &Riding::default(), 75, &mut out);
         assert!(!out.iter().any(|p| matches!(p, play::Clientbound::MoveEntityPos(_))), "{out:?}");
+    }
+
+    /// `ChunkMap.tick` sends an unchanged tracked entity's position as a null move at `tickCount % 60 == 0`: tickCount is 59 at the
+    /// 60th tick after the pairing (still nothing), 60 at the 61st.
+    #[test]
+    fn an_unchanged_entity_sends_a_null_move_at_tick_count_sixty() {
+        let e = state(0.3);
+        let moved = |out: &[play::Clientbound]| out.iter().any(|p| matches!(p, play::Clientbound::MoveEntityPos(_)));
+        let mut s = ServerEntity::new(&e, Some(100), &Riding::default(), 10);
+        let mut out = Vec::new();
+        s.send_changes(&e, &Riding::default(), 70, &mut out);
+        assert!(!moved(&out), "{out:?}");
+        let mut s = ServerEntity::new(&e, Some(100), &Riding::default(), 10);
+        let mut out = Vec::new();
+        s.send_changes(&e, &Riding::default(), 71, &mut out);
+        assert!(moved(&out), "{out:?}");
     }
 
     /// `Entity.markHurt` (`hurtMarked`) sends the velocity at the end of the tick, after the data: `[Motion, EntityData, Motion]` for a knock
@@ -2809,7 +2861,7 @@ mod tests {
             ];
             match changed {
                 Some((changed, gone)) => {
-                    level.tick_changed(changed, gone, &Riding::default(), &mut viewers, |_| Some(100))
+                    level.tick_changed(0, changed, gone, &Riding::default(), &mut viewers, |_| Some(100))
                 }
                 None => level.tick(entities, &Riding::default(), &mut viewers, |_| Some(100)),
             }

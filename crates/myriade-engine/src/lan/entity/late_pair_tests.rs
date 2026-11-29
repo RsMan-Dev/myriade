@@ -43,7 +43,7 @@ fn late_pairing_does_not_duplicate_or_spend_the_next_arrow_update() {
     level.tick(&[], &riding, &mut viewers, |_| Some(0));
     assert_eq!(level.tick, 1);
     let mut e = trident();
-    level.pair_after_tick(std::slice::from_ref(&e), &riding, &mut viewers, |_| Some(0));
+    level.pair_after_tick(0, std::slice::from_ref(&e), &riding, &mut viewers, |_| Some(0));
     assert_eq!(level.tick, 1);
     assert_eq!(level.states.get(&37).unwrap().tick, 0);
     assert!(viewers[0].tracker.is_tracking(37));
@@ -57,7 +57,7 @@ fn late_pairing_does_not_duplicate_or_spend_the_next_arrow_update() {
     );
     assert_eq!(viewers[0].tracker.take_events().len(), 1);
     viewers[0].out.clear();
-    level.pair_after_tick(std::slice::from_ref(&e), &riding, &mut viewers, |_| Some(0));
+    level.pair_after_tick(0, std::slice::from_ref(&e), &riding, &mut viewers, |_| Some(0));
     assert!(viewers[0].out.is_empty());
     assert!(viewers[0].tracker.take_events().is_empty());
     assert_eq!(level.states.get(&37).unwrap().tick, 0);

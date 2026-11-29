@@ -3361,6 +3361,16 @@ impl Hub {
 
     /// The ECS's tracking pass (`Game::lan_tick_changed`): the entities `changed` and the network ids `gone_ids` of this
     /// dimension go to its clients. No other entity is visited, and the level's sweep does not run for them.
+    /// Whether the entity `id` is paired with the viewers of this dimension's level.
+    pub fn is_paired(&self, id: i32) -> bool {
+        self.entities.get(&self.config.dimension).is_some_and(|l| l.tracks(id))
+    }
+
+    /// The ids of this dimension's level visited at `now` (`Level::periodic_due`).
+    pub fn periodic_due(&mut self, now: u32) -> Vec<i32> {
+        self.entities.get_mut(&self.config.dimension).map_or_else(Vec::new, |l| l.periodic_due(now))
+    }
+
     pub fn track_changed(&mut self, changed: &[EntityState], gone_ids: &[i32]) {
         let mut level = self.entities.remove(&self.config.dimension).unwrap_or_default();
         // As track_entities (joined and synced, hub.rs:3554-3560): a changed entity first seen starts from its joined state.
@@ -3395,7 +3405,7 @@ impl Hub {
         );
         level.range_percent = Some(self.entity_range_percent);
         let (types, sync) = (&mut self.entity_types, &self.sync);
-        level.tick_changed(&changed, gone_ids, &self.riding, &mut viewers, |kind| {
+        level.tick_changed(self.ticks as u32, &changed, gone_ids, &self.riding, &mut viewers, |kind| {
             entity_type(types, sync, kind)
         });
         drop(viewers);
