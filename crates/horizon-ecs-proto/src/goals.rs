@@ -1254,7 +1254,7 @@ pub(crate) fn arbitrate(world: &mut World) {
     let mut rest = Vec::new();
     for r in reqs {
         match r {
-            Req::Start(..) => apply(world, r),
+            Req::Start(e, _) if !world.entity(e).contains::<crate::brain::BornThisTick>() => apply(world, r),
             other => rest.push(other),
         }
     }
@@ -1271,8 +1271,19 @@ pub(crate) fn arbitrate_end(world: &mut World) {
     // The column changes the slots just read.
     world.resource_mut::<CellMoves>().0.clear();
     let reqs = std::mem::take(&mut world.resource_mut::<Requests>().0);
+    let mut rest = Vec::new();
     for r in reqs {
-        apply(world, r);
+        let e = match r {
+            Req::Call(e, _) | Req::Arm(e) | Req::Start(e, _) | Req::End(e, _) => e,
+        };
+        if world.entity(e).contains::<crate::brain::BornThisTick>() {
+            rest.push(r);
+        } else {
+            apply(world, r);
+        }
+    }
+    if !rest.is_empty() {
+        world.resource_mut::<Requests>().0.append(&mut rest);
     }
 }
 fn apply(world: &mut World, r: Req) {

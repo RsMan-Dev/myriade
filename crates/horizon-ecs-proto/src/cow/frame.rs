@@ -40,6 +40,9 @@ fn entered(mut world: bevy_ecs::world::DeferredWorld, ctx: bevy_ecs::lifecycle::
     if let Some(mut m) = world.get_resource_mut::<crate::bridge::view::Entered>() {
         m.0.push(ctx.entity);
     }
+    if world.get_resource::<crate::brain::InCowTick>().is_some_and(|r| r.0) {
+        world.commands().entity(ctx.entity).insert(crate::brain::BornThisTick);
+    }
 }
 
 #[derive(Component, Clone, Copy, Debug)]

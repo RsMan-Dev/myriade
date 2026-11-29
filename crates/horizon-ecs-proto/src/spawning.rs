@@ -774,7 +774,16 @@ pub fn reseat_anchor(w: &mut World, e: Entity, at: [f64; 3]) {
         w.entity_mut(e).insert(crate::cow::Anchor([at[0].floor() as i32, at[1].floor() as i32 + 5, at[2].floor() as i32]));
     }
 }
+/// A natural spawn runs before the entities' run (`ServerChunkCache.tick` before `EntityTickList.forEach`): the creature is not born in it.
 pub fn born(w: &mut World, sp: &crate::cow::Species, at: [f64; 3], seed: u64, nearest_sqr: f64) -> Entity {
+    let run = w.get_resource_mut::<crate::brain::InCowTick>().map(|mut r| std::mem::replace(&mut r.0, false));
+    let e = born_spawned(w, sp, at, seed, nearest_sqr);
+    if let Some(run) = run {
+        w.resource_mut::<crate::brain::InCowTick>().0 = run;
+    }
+    e
+}
+fn born_spawned(w: &mut World, sp: &crate::cow::Species, at: [f64; 3], seed: u64, nearest_sqr: f64) -> Entity {
     ensure(w);
     let e = crate::cow::spawn_species(w, sp, at[0], at[2], seed);
     crate::attr_mod::apply_load(w, e);

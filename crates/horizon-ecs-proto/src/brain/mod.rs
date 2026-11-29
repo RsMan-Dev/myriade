@@ -572,8 +572,26 @@ pub struct LastDamage {
     pub by: Option<Who>,
 }
 
+/// `CowTick` is running: an entity created now is born in this run and ticks from the next one.
+#[derive(Resource, Default)]
+pub(crate) struct InCowTick(pub bool);
+/// Created during the `CowTick` run: no brain, goal or request runs for it until the next run (`EntityTickList`: a new entity waits).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct BornThisTick;
+/// The head of the run: the newborns of the last run tick from now on, and the run is open.
+pub(crate) fn begin_run(mut run: ResMut<InCowTick>, born: Query<Entity, With<BornThisTick>>, mut commands: Commands) {
+    for e in &born {
+        commands.entity(e).remove::<BornThisTick>();
+    }
+    run.0 = true;
+}
+/// The tail of the run: an entity created from now on is not born in it.
+pub(crate) fn end_run(mut run: ResMut<InCowTick>) {
+    run.0 = false;
+}
 pub fn insert_resources(w: &mut World) {
     w.insert_resource(BrainAwake::default());
+    w.insert_resource(InCowTick::default());
 }
 /// A dropped item wakes the brains that want items within their range (the box test of the behaviour's own range).
 fn wake_on_item(ev: Res<Events>, items: Query<&Pos, With<crate::item::Item>>, idx: Res<Index>, mut q: Query<(&mut Brain, &Pos)>, mut awake: ResMut<BrainAwake>) {
@@ -852,6 +870,11 @@ pub fn brain_step(world: &mut World) {
         }
         // A dead creature (lingering or held): its brain no longer runs.
         if crate::tear_down::is_dead(world, e) {
+            continue;
+        }
+        // Born in this run: its brain waits for the next one.
+        if world.get::<BornThisTick>(e).is_some() {
+            world.resource_mut::<BrainAwake>().0.push(e);
             continue;
         }
         // `LivingEntity.aiStep` runs `serverAiStep` (the brain) only under effective AI: kept awake, not stepped, under `NoAi` or a pause.

@@ -148,4 +148,18 @@ mod tests {
         assert_eq!(first, Some(Variant(SNOW)));
         assert_eq!(second, Some(Variant(SNOW)), "the group's variant, not the taiga's");
     }
+
+    /// A natural spawn runs before the entities' run (`ServerChunkCache.tick` before `EntityTickList.forEach`): not born in it, even in the run.
+    #[test]
+    fn a_natural_spawn_is_not_born_in_the_run() {
+        if !have() {
+            return;
+        }
+        let mut h = Herd::with_spawn_world_kind_awake(48, true, Kind::Plains);
+        let fox = *species_table().0.iter().find(|s| s.name == "minecraft:fox").expect("a fox");
+        h.world.resource_mut::<crate::brain::InCowTick>().0 = true;
+        let e = crate::spawning::born(&mut h.world, &fox, [20.5, 1.0, 0.5], 1, f64::MAX);
+        assert!(h.world.get::<crate::brain::BornThisTick>(e).is_none(), "a natural spawn marked as born in the run");
+        assert!(h.world.resource::<crate::brain::InCowTick>().0, "the run flag is not restored");
+    }
 }

@@ -239,6 +239,30 @@ mod tests {
         h.world.insert_resource(crate::behaviours::trade_offers::TradeData { trades, items, enchantments, seed: 0x5EED, sequences: Default::default() });
     }
 
+    /// A cured farmer is a farmer at the tick it converts (`finishConversion` copies the zombie's data), never a nitwit.
+    #[test]
+    fn a_cured_farmer_is_a_farmer_at_the_conversion_tick() {
+        let Some((mut h, e)) = world() else {
+            eprintln!("skipped: HORIZON_TEST_RESOURCES unset");
+            return;
+        };
+        trade_data(&mut h);
+        h.world.entity_mut(e).insert(crate::bridge::sync_a::ZombieVillagerData([2, 5, 1]));
+        let mut patch = Compound::new();
+        patch.insert("ConversionTime".into(), Tag::Int(20));
+        assert!(crate::nbt::merge(&mut h.world, e, &patch));
+        for _ in 0..25 {
+            h.tick();
+            if h.world.get_entity(e).is_err() {
+                break;
+            }
+        }
+        assert!(h.world.get_entity(e).is_err(), "the zombie villager is still there");
+        let profs: Vec<u8> = h.world.query::<&crate::behaviours::trade_offers::Merchant>().iter(&h.world).map(|m| m.profession).collect();
+        let names: Vec<String> = profs.iter().map(|&p| crate::behaviours::trade_offers::profession_name(&h.world, p)).collect();
+        assert_eq!(names, ["minecraft:farmer"], "professions {profs:?} at the conversion tick");
+    }
+
     /// A cured armorer under NoAI is an armorer 400 ticks later: no brain runs, the profession is kept (`finishConversion`).
     #[test]
     fn a_cured_armorer_stays_an_armorer() {
