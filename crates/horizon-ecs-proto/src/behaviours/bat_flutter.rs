@@ -52,10 +52,25 @@ pub fn absent_flags(w: &mut World, e: Entity) {
 }
 /// The absent defaults of this module (`nbt::register_absent`).
 pub const ABSENT: &[crate::nbt::Absent] = &[crate::nbt::Absent { key: "BatFlags", owner: crate::nbt::owner::<Flutter>, reset: absent_flags }];
+/// `Bat.tick` of a resting bat: set on the block's top every tick, so a bat hung at its creation is set at its first tick.
+fn settle(q: Query<Entity, With<Hanging>>, mut cmd: Commands) {
+    for e in &q {
+        cmd.queue(move |w: &mut World| snap(w, e));
+    }
+}
+fn snap(w: &mut World, e: Entity) {
+    let (Some(mut p), Some(b)) = (w.get::<Pos>(e).copied(), w.get::<Body>(e).copied()) else { return };
+    let y = p.0.y.floor() + 1.0 - f64::from(b.height);
+    if p.0.y == y {
+        return;
+    }
+    p.0.y = y;
+    w.entity_mut(e).insert((p, Bounds(box_at(p.0, b.width, b.height))));
+    crate::bridge::view::mark(w, e);
+}
 /// Hangs from the block above: at rest, asleep (`Bat.tick` of a resting bat), watched for a player within 4 blocks.
 pub fn perch(w: &mut World, e: Entity) {
-    let (Some(mut p), Some(b)) = (w.get::<Pos>(e).copied(), w.get::<Body>(e).copied()) else { return };
-    p.0.y = p.0.y.floor() + 1.0 - f64::from(b.height);
+    let (Some(p), Some(b)) = (w.get::<Pos>(e).copied(), w.get::<Body>(e).copied()) else { return };
     w.entity_mut(e).insert((p, Bounds(box_at(p.0, b.width, b.height)), Vel(Vec3::ZERO), Hanging, PlayerWatch::new(4.0))).remove::<(Perching, Fluttering, Waking, Moving)>();
     crate::bridge::view::mark(w, e);
     head_turn_at(w, e);
@@ -86,7 +101,7 @@ fn turn_head(w: &mut World, e: Entity) {
 }
 fn systems(s: &mut Schedule, slot: GoalSlot) {
     // The decisions are the goal's (its slot's systems run while a bat that carries it lives); the steering is the flight's.
-    s.add_systems((wake.before(decide), block_wake.after(crate::cow::block_changes).before(crate::block_events::drain_block_events), decide.in_set(slot), steer.after(decide).before(crate::locomotion::fly::travel), (hang, woke).after(crate::locomotion::fly::travel)));
+    s.add_systems((wake.before(decide), block_wake.after(crate::cow::block_changes).before(crate::block_events::drain_block_events), decide.in_set(slot), steer.after(decide).before(crate::locomotion::fly::travel), (hang, woke, settle.after(hang)).after(crate::locomotion::fly::travel)));
 }
 fn conductor(level: &Level, p: [i32; 3]) -> bool {
     let mw = level.mw.0;
@@ -165,7 +180,10 @@ fn woke(q: Query<Entity, With<Waking>>, mut cmd: Commands) {
 /// After the move: the bat that decided to hang stops and hangs from the block above (`Bat.tick`).
 fn hang(q: Query<Entity, With<Perching>>, mut cmd: Commands) {
     for e in &q {
-        cmd.queue(move |w: &mut World| perch(w, e));
+        cmd.queue(move |w: &mut World| {
+            perch(w, e);
+            snap(w, e);
+        });
     }
 }
 
@@ -285,6 +303,18 @@ mod tests {
         }
         assert!(hung[0]);
         assert!(!hung[1]);
+    }
+
+    /// `Bat.tick` sets a resting bat on the block's top at each tick, not at its creation.
+    #[test]
+    fn a_new_hanging_bat_keeps_its_height_until_its_first_tick() {
+        let mut w = World::new();
+        let e = bat_at(&mut w, [0.5, 10.0, 0.5]);
+        equip(&mut w, e, Inst { slot: 0, nth: 0 }, &Params::DEFAULT);
+        assert_eq!(w.get::<Pos>(e).map(|p| p.0.y), Some(10.0));
+        snap(&mut w, e);
+        let y = w.get::<Pos>(e).map_or(0.0, |p| p.0.y);
+        assert!((y - (10.0 + 1.0 - 0.9)).abs() < 1e-6, "{y}");
     }
 
     /// `Bat(EntityType, Level)` sets resting: a new bat hangs, and its first send carries the bit (`10 00 01`).

@@ -459,7 +459,7 @@ pub struct MotionSync {
 }
 
 /// Sets the marks of `e`; an entity that is gone keeps none.
-fn mark_motion(w: &mut World, e: Entity, needs: bool, hurt: bool) {
+pub(crate) fn mark_motion(w: &mut World, e: Entity, needs: bool, hurt: bool) {
     let Ok(mut em) = w.get_entity_mut(e) else { return };
     if let Some(mut m) = em.get_mut::<MotionSync>() {
         m.needs_sync |= needs;
@@ -769,7 +769,7 @@ pub(crate) fn apply_damage<const LATE: bool>(
         });
         // `dealDefaultKnockback`: an entity's hit outside the cooldown (the other causes are in `#no_knockback`).
         if hit.cause == Cause::Entity && !cooldown {
-            let power = hit.power.unwrap_or(0.4_f64) * (1.0 - resist.map_or(0.0, |r| r.0));
+            let power = hit.power.unwrap_or(f64::from(0.4_f32)) * (1.0 - resist.map_or(0.0, |r| r.0));
             if power > 0.0 {
                 let (mut dx, mut dz) = hit.from.map_or((0.0, 0.0), |f| (f.0 - pos.0.x, f.1 - pos.0.z));
                 let mut spare = Rng(clock.0 | 1);

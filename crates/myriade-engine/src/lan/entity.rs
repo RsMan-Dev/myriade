@@ -540,7 +540,8 @@ impl ServerEntity {
     /// ground), velocity for types that track it, changed data at once.
     fn send_changes(&mut self, e: &EntityState, riding: &Riding, now: u32, out: &mut Vec<play::Clientbound>) {
         // The ticks since the last call count in `tick` as they passed (the call's own is added below, as vanilla's `tickCount`).
-        self.tick = self.tick.wrapping_add(now.saturating_sub(self.synced_at).saturating_sub(1));
+        let elapsed = now.saturating_sub(self.synced_at).max(1);
+        self.tick = self.tick.wrapping_add(elapsed.saturating_sub(1));
         self.synced_at = now;
         if let Some(steps) = &e.minecart_steps {
             self.minecart_steps.extend_from_slice(steps);
@@ -558,7 +559,7 @@ impl ServerEntity {
         // last step, and a step where the entity bounced (Entity.syncPosition,
         // which only living entities' movement sets).
         if e.stepped {
-            self.ticks_since_step += 1;
+            self.ticks_since_step += elapsed as i32;
             if e.sync_position {
                 self.add_step(e.position);
             }
@@ -2362,6 +2363,25 @@ mod tests {
             sent.push_str(&format!("{out:?}"));
         }
         assert!(sent.contains("Stepped"), "{sent}");
+    }
+
+    /// `SteppedInterpolationTracker.updateTracking` counts a tick per tick, not per call: calls every 3 ticks count 3 each, and a bounce
+    /// step resets the count.
+    #[test]
+    fn a_stepped_entity_counts_the_ticks_between_its_calls() {
+        let mut e = state(0.3);
+        e.stepped = true;
+        let mut s = ServerEntity::new(&e, Some(100), &Riding::default(), 10);
+        let mut out = Vec::new();
+        s.send_changes(&e, &Riding::default(), 10, &mut out);
+        assert_eq!(s.ticks_since_step, 0);
+        s.send_changes(&e, &Riding::default(), 13, &mut out);
+        assert_eq!(s.ticks_since_step, 3);
+        s.send_changes(&e, &Riding::default(), 16, &mut out);
+        assert_eq!(s.ticks_since_step, 6);
+        e.sync_position = true;
+        s.send_changes(&e, &Riding::default(), 19, &mut out);
+        assert_eq!(s.ticks_since_step, 0);
     }
 
     /// `Entity.markHurt` (`hurtMarked`) sends the velocity at the end of the tick, after the data: `[Motion, EntityData, Motion]` for a knock

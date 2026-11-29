@@ -310,7 +310,14 @@ pub(crate) fn travel(
         let was_in_air = !c.on_ground;
         let was_on_ground = c.on_ground;
         let fell = c.fall_distance;
+        let start = v.0;
         let rest = travel_one(&level, fp.unwrap_or(&FluidParams::DEFAULT), &mut p, &mut v, y.unwrap_or(&Yaw(0.0)), &mut c, dr, b, gr.filter(|_| !nog).map(|g| g.0), &mut bb, fs, jumping, &mut fall);
+        // `ItemEntity.tick`: an item whose velocity moved by more than 0.01 over its tick (a bounce, a ceiling) needs a sync; an orb and a TNT do not.
+        if b.object && !b.orb && !b.tnt && (v.0.x - start.x).powi(2) + (v.0.y - start.y).powi(2) + (v.0.z - start.z).powi(2) > 0.01 {
+            par.command_scope(e, |mut cmd| {
+                cmd.queue(move |w: &mut World| mark_motion(w, e, true, false));
+            });
+        }
         // The events of landing are the goals' (an object has none: an orb that glides over the ground would queue two a tick).
         if was_on_ground && !c.on_ground && !b.object {
             par.command_scope(e, |mut cmd| {

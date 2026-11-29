@@ -640,3 +640,28 @@ fn no_ai_slime_does_not_hop_and_its_witness_does() {
     assert!(rose_free > 0, "the witness slime never hopped");
     assert_eq!(rose_frozen, 0, "the NoAI slime hopped");
 }
+
+/// `ItemEntity.tick`: an item thrown up under a ceiling needs its sync at the tick it bumps (its velocity moved by more than 0.01 over it).
+#[test]
+fn a_stone_thrown_up_under_a_ceiling_needs_its_sync_at_the_bump() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let mut herd = Herd::with_slab_awake(1, false, false);
+    herd.set_block(0, 72, 0, "minecraft:stone");
+    let stack = myriade_engine_lib::items::ItemStack::new("minecraft:stone", 1);
+    let up = horizon_core::geometry::Vec3::new(0.0, 0.5, 0.0);
+    let e = crate::item::drop_item(&mut herd.world, stack, horizon_core::geometry::Vec3::new(0.5, 70.0, 0.5), up, 0);
+    let mut bumped = false;
+    for _ in 0..10 {
+        let before = herd.world.get::<Vel>(e).unwrap().0.y;
+        herd.tick();
+        let after = herd.world.get::<Vel>(e).unwrap().0.y;
+        if before > 0.0 && after <= 0.0 {
+            assert!(herd.world.get::<MotionSync>(e).is_some_and(|m| m.needs_sync), "the bump tick needs its sync");
+            bumped = true;
+            break;
+        }
+    }
+    assert!(bumped, "the item bumps the ceiling");
+}
