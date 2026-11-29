@@ -102,6 +102,8 @@ pub struct Contact {
     /// `Entity.stuckSpeedMultiplier` as a kind (`inside_effects::STUCK`, 0 = none): the next `do_move` scales its movement by it and
     /// clears it. A byte in the padding after the two flags.
     pub stuck: u8,
+    /// `verticalCollision`: the move's vertical part was cut. Kept at the last moved tick, a skipped rest tick leaves it.
+    pub vertical: bool,
 }
 
 /// What the move control left for the travel: the forward input and the speed it scales by.

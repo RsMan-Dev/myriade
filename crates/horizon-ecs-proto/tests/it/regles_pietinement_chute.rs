@@ -16,7 +16,7 @@ fn body(h: &mut Herd, p: Vec3, width: f32, height: f32) -> Entity {
             Gravity(0.08),
             Bounds(box_at(p, width, height)),
             Cell(u32::MAX, [i32::MIN; 8], u32::MAX),
-            Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 },
+            Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false },
             FluidState::default(),
             Moving,
             Health(20.0),

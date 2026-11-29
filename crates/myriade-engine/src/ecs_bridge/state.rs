@@ -13,6 +13,7 @@ pub fn fill(v: &EntityView, id: i32, world: &World, out: &mut EntityState) {
     out.yaw = v.yaw;
     out.on_ground = v.on_ground;
     out.horizontal_collision = v.horizontal_collision;
+    out.vertical_collision = v.vertical_collision;
     if let Some((head_yaw, pitch)) = v.head {
         out.head_yaw = head_yaw;
         out.pitch = pitch;

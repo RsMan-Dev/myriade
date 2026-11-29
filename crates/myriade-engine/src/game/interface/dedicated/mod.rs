@@ -1496,18 +1496,6 @@ impl Game<'_> {
             if let Some(watchdog) = &watchdog {
                 watchdog.tick_due(next, self.clock.tick_duration());
             }
-            // The console's lines and the control socket run in the tick too
-            // (`handleConsoleInputs`): a panic there is the same crash.
-            let prelude = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                while let Ok(line) = state.console.try_recv() {
-                    self.console_line(&mut state, &line);
-                }
-                self.poll_server_control(&mut state);
-            }));
-            if let Err(payload) = prelude {
-                crashed = Some(panic_message(payload.as_ref()));
-                break;
-            }
             let players = self.lan.as_ref().map_or(0, |h| h.hub.online_count());
             // Vanilla reads pauseWhenEmptySeconds on every tick, so management changes take effect
             // without restarting the server.
@@ -1575,6 +1563,19 @@ impl Game<'_> {
                     break;
                 }
             }
+            // `DedicatedServer.tickChildren`: the console's lines and the control socket run after the
+            // levels (`handleConsoleInputs`), then what they created is paired. A panic there is the same crash.
+            let console = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                while let Ok(line) = state.console.try_recv() {
+                    self.console_line(&mut state, &line);
+                }
+                self.poll_server_control(&mut state);
+            }));
+            if let Err(payload) = console {
+                crashed = Some(panic_message(payload.as_ref()));
+                break;
+            }
+            self.lan_note_joined();
             if state.report.as_ref().is_some_and(report::Recording::done) {
                 self.finish_perf_capture(&mut state, StopReason::Normal);
             }

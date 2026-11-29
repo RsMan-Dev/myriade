@@ -542,6 +542,8 @@ struct Game<'a> {
     /// The registries native mods registered data map types for, as of the
     /// server tables' last build: what `data_maps_updated` fires for.
     data_map_registries: Vec<String>,
+    /// Guest commands past their immediate checks, run at the end of `tick_world`.
+    deferred_commands: Vec<lan_chat::DeferredCommand>,
     /// This game's resource packs (`reload_packs` replaces them).
     pack: PackResources,
     world: World,
@@ -2869,6 +2871,8 @@ impl Game<'_> {
             // (`ensureActiveIsNotIterated`).
             self.ticked_entities_through = self.next_entity;
         }
+        // The tracker sees the ECS changes before the entities tick, frozen or not (vanilla's `sendChanges` runs before the entities).
+        myriade_engine::spans::time("track_ecs", || self.track_ecs());
         // ChunkMap still ticks while /tick freeze holds block/entity ticks.
         if !running {
             span("save_chunks_eagerly", || self.save_chunks_eagerly());
@@ -2958,6 +2962,8 @@ impl Game<'_> {
         self.world.entities_pending.clear();
         // ServerBossEvent broadcasts, after this level's entities have ticked.
         span("publish_boss_bars", || self.publish_boss_bars());
+        // The players' chat commands run after the tick (`tryHandleChat` → `server.execute`); what they spawn is paired at once.
+        self.run_deferred_commands();
         if running {
             myriade_engine::spans::time("lan_note_joined", || self.lan_note_joined());
         }
@@ -4530,6 +4536,7 @@ impl<'a> Game<'a> {
             health_resources: res.motion().health.clone(),
             damage_tag_generation: 1,
             data_map_registries: Vec::new(),
+            deferred_commands: Vec::new(),
             pack,
             world,
             streaming,

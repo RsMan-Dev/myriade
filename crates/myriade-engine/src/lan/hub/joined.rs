@@ -21,6 +21,12 @@ impl Hub {
             .extend(joined);
     }
 
+    /// The fresh entities of `dimension` not yet paired, taken out: the caller pairs them, so the
+    /// tracking pass does not pair them again.
+    pub fn take_fresh_joined(&mut self, dimension: &str) -> Vec<EntityState> {
+        self.fresh_joined.remove(dimension).unwrap_or_default()
+    }
+
     /// `ChunkMap.addEntity` for late arrivals, before their sounds are sent.
     /// Pairing does not run another tracking pass or advance entity clocks.
     pub fn note_joined(&mut self, entities: &[EntityState]) {

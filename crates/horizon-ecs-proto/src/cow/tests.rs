@@ -714,3 +714,21 @@ fn a_stone_on_the_ground_moves_only_at_its_tick_of_four() {
     }
     assert_eq!(moves, 2, "2 ticks of 8 are a tick of 4: the stone moves on those only");
 }
+
+
+/// `Entity.verticalCollision`: a stone posed on the ground by its move carries the cut vertical part to the tracker.
+#[test]
+fn a_stone_posed_on_the_ground_reports_a_vertical_collision() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let stack = myriade_engine_lib::items::ItemStack::new("minecraft:stone", 1);
+    let mut h = Herd::with_slab_awake(1, false, false);
+    h.set_block(0, 68, 0, "minecraft:stone");
+    let e = crate::item::drop_item(&mut h.world, stack, horizon_core::geometry::Vec3::new(0.5, 70.0, 0.5), horizon_core::geometry::Vec3::ZERO, 0);
+    for _ in 0..20 {
+        h.tick();
+    }
+    let c = *h.world.get::<crate::cow::Contact>(e).unwrap();
+    assert!(c.on_ground && c.vertical, "{c:?}");
+}

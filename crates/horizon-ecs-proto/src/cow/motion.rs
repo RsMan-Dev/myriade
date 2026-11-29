@@ -199,6 +199,7 @@ pub(crate) fn do_move(level: &Level, pos: &mut Pos, vel: &mut Vel, c: &mut Conta
     let differs = |a: f64, b: f64| (b - a).abs() >= f64::from(1.0e-5_f32);
     c.horizontal = differs(wanted.x, moved.x) || differs(wanted.z, moved.z);
     let vertical = wanted.y != moved.y;
+    c.vertical = vertical;
     let below = vertical && wanted.y < 0.0;
     c.on_ground = below;
     // `Entity.checkFallDamage`: the downward move of the landing tick counts too (the distance is added before the ground test), as a float.

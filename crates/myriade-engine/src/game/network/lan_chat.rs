@@ -17,6 +17,13 @@ use horizon_protocol::packets::play::{self, Clientbound as C};
 /// let it through, by argument name (CommandSigningContext.SignedArguments).
 type Signed = Vec<(String, ChatMessage)>;
 
+/// A guest's command past its immediate checks (rate, chat, signature), run at the
+/// end of the tick: the chat filter, then the command.
+pub(in crate::game) enum DeferredCommand {
+    Unsigned { conn: u32, command: String },
+    Signed { conn: u32, command: String, signed: Signed },
+}
+
 impl Game<'_> {
     /// CommandDispatcher.parse with the guest's permission level.
     fn parse_as(&mut self, permission: u8, command: &str) -> ParseResults {
@@ -107,9 +114,7 @@ impl Game<'_> {
             self.detect_rate_spam(conn, true);
             return;
         }
-        if self.chat_filter_command(i, command) {
-            self.guest_command(conn, command, None);
-        }
+        self.deferred_commands.push(DeferredCommand::Unsigned { conn, command: command.to_owned() });
         self.detect_rate_spam(conn, true);
     }
 
@@ -145,14 +150,32 @@ impl Game<'_> {
         for event in events {
             self.lan_log_event(event);
         }
-        if let Some(signed) = signed
-            && self.chat_filter_command(i, &p.command)
-        {
-            self.guest_command(conn, &p.command, Some(signed));
+        if let Some(signed) = signed {
+            self.deferred_commands.push(DeferredCommand::Signed { conn, command: p.command, signed });
         }
         // The lambda counts the command even when its arguments failed to decode.
         if ran {
             self.detect_rate_spam(conn, true);
+        }
+    }
+
+    /// Runs the commands deferred this tick, each for its guest if still connected.
+    pub(super) fn run_deferred_commands(&mut self) {
+        for deferred in std::mem::take(&mut self.deferred_commands) {
+            let (conn, command, signed) = match deferred {
+                DeferredCommand::Unsigned { conn, command } => (conn, command, None),
+                DeferredCommand::Signed { conn, command, signed } => (conn, command, Some(signed)),
+            };
+            let Some(i) = self
+                .lan
+                .as_ref()
+                .and_then(|host| host.hub.guests.iter().position(|g| g.conn == conn))
+            else {
+                continue;
+            };
+            if self.chat_filter_command(i, &command) {
+                self.guest_command(conn, &command, signed);
+            }
         }
     }
 

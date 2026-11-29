@@ -84,9 +84,9 @@ fn knockback_is_nil_with_full_resistance() {
 #[test]
 fn jump_only_from_the_ground() {
     let (mut h, e) = world_and_cow();
-    h.world_mut().entity_mut(e).insert(Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 });
+    h.world_mut().entity_mut(e).insert(Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false });
     assert!(!h.jump(e), "no jump in the air");
-    h.world_mut().entity_mut(e).insert(Contact { on_ground: true, horizontal: false, fall_distance: 0.0, stuck: 0 });
+    h.world_mut().entity_mut(e).insert(Contact { on_ground: true, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false });
     assert!(h.jump(e), "a jump from the ground");
     assert!(h.world().get::<Vel>(e).unwrap().0.y > 0.0, "the jump lifts the entity");
 }

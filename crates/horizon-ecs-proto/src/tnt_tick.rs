@@ -61,7 +61,7 @@ mod tests {
 
     fn tnt(w: &mut World, owner: Option<Who>, fell: f64, in_water: bool, on_ground: bool) -> Entity {
         let fluid = FluidState { in_water, ..Default::default() };
-        let contact = Contact { on_ground, horizontal: false, fall_distance: 0.0, stuck: 0 };
+        let contact = Contact { on_ground, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false };
         w.spawn((Pos(Vec3::new(0.5, 64.0, 0.5)), contact, fluid, Primed { fuse_at: 0, power: POWER, owner, fell, used_portal: false }, Moving)).id()
     }
 

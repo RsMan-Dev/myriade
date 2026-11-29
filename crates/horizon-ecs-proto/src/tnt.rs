@@ -36,7 +36,7 @@ pub struct Primed {
 pub fn spawn_primed(w: &mut World, at: Vec3, vel: Vec3, fuse: i32, power: f32) -> Entity {
     let body = Body { width: SIZE, height: SIZE, step_height: 0.0, speed: 0.0, fall_factor: 1.0, safe_fall: 3.0, fall_mult: 1.0, movement_efficiency: 0.0, lava_walker: false, object: true, orb: false, tnt: true };
     let e = w
-        .spawn((Pos(at), Vel(vel), OwnTime, body, Gravity(0.04), Bounds(box_at(at, SIZE, SIZE)), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 }, FluidState::default(), Moving))
+        .spawn((Pos(at), Vel(vel), OwnTime, body, Gravity(0.04), Bounds(box_at(at, SIZE, SIZE)), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false }, FluidState::default(), Moving))
         .id();
     crate::nbt::mark_saved(w, e, crate::species::lists::TNT);
     w.entity_mut(e).insert(crate::cow::TypeName(crate::species::lists::TNT));

@@ -62,7 +62,7 @@ fn base_fall(name: &str) -> (f64, f64) {
 pub fn body_bundle(sp: &Species) -> impl Bundle {
     (
         Body { width: sp.width, height: sp.height, step_height: sp.step_height, speed: sp.speed, fall_factor: crate::rules::attrs_of(sp.rules).fall_factor.unwrap_or(1.0), safe_fall: base_fall(sp.name).0, fall_mult: base_fall(sp.name).1, movement_efficiency: 0.0, object: false, orb: false, tnt: false, lava_walker: sp.lava_walker },
-        Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 },
+        Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false },
         FluidParams { eye_height: sp.eye_height, can_float: sp.can_float, water_slowdown: sp.water_slowdown, water_efficiency: sp.water_efficiency, max_air: sp.max_air },
         crate::targeting::Eye(sp.eye_height),
         FluidState::default(),

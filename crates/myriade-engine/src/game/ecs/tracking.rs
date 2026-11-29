@@ -48,7 +48,8 @@ impl Game<'_> {
 
     /// `tick_lan` for an ECS level: the tracker's pass over the modified entities, the removed ids, and the entities near the
     /// players who changed section (their pairs are checked again). Nothing when no ECS runs or nothing changed.
-    pub(in crate::game) fn tick_lan_ecs(&mut self) {
+    /// The tracker's pass over the ECS changes, before the entities tick: the guests' sections, the modified entities and the periodic ones.
+    pub(in crate::game) fn track_ecs(&mut self) {
         if !self.ecs.is_active() {
             return;
         }
@@ -110,6 +111,18 @@ impl Game<'_> {
                 changed.push(s);
             }
         }
+        if !changed.is_empty()
+            && let Some(host) = self.lan.as_mut()
+        {
+            host.hub.track_changed(&changed, &[]);
+        }
+    }
+
+    /// The removed ECS entities and their events, after the tick's sends (`tick_lan`).
+    pub(in crate::game) fn tick_lan_ecs(&mut self) {
+        if !self.ecs.is_active() {
+            return;
+        }
         let gone = self.ecs.drain_removed();
         // `Level.broadcastEntityEvent` goes out at the call, before the sends of the tick: the events of the removed and of the paired
         // entities go now, the others wait for their AddEntity.
@@ -122,11 +135,10 @@ impl Game<'_> {
                 host.hub.entity_event(id, event);
             }
         }
-        if changed.is_empty() && gone.is_empty() {
-            return;
-        }
-        if let Some(host) = self.lan.as_mut() {
-            host.hub.track_changed(&changed, &gone);
+        if let Some(host) = self.lan.as_mut()
+            && !gone.is_empty()
+        {
+            host.hub.track_changed(&[], &gone);
         }
     }
 }

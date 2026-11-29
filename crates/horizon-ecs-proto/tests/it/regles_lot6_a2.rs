@@ -262,7 +262,7 @@ fn a_turtle_is_silent_in_water_in_the_air_and_as_a_baby() {
     }
     let mut h = Herd::with_slab_awake(8, true, true);
     let e = spawn(&mut h, "minecraft:turtle", 0.5, 0.5);
-    h.world.entity_mut(e).insert((Contact { on_ground: true, horizontal: false, fall_distance: 0.0, stuck: 0 }, FluidState { in_water: false, ..Default::default() }));
+    h.world.entity_mut(e).insert((Contact { on_ground: true, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false }, FluidState { in_water: false, ..Default::default() }));
     assert!(ambient_sound::play(&mut h.world, e));
     assert!(sounded(&mut h, "entity.turtle.ambient_land"), "an adult on the land is silent");
     h.world.entity_mut(e).insert(FluidState { in_water: true, ..Default::default() });

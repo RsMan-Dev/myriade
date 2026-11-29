@@ -21,7 +21,7 @@ fn inert(h: &mut Herd, x: f64, y: f64, z: f64) -> Entity {
             Gravity(0.04),
             Bounds(box_at(p, w, hgt)),
             Cell(u32::MAX, [i32::MIN; 8], u32::MAX),
-            Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 },
+            Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false },
             FluidState::default(),
             Moving,
         ))

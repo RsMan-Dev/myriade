@@ -38,7 +38,7 @@ fn world_with_boat(y: f64) -> (World, Entity) {
     let e = boat_state::spawn(&mut w, 0, false, [0.5, y, 0.5], 0.0);
     // What the host adds at the apparition (`spawn_boat`): the box, the spatial cell and the contact.
     let p = horizon_core::geometry::Vec3::new(0.5, y, 0.5);
-    w.entity_mut(e).insert((Bounds(horizon_ecs_proto::rules::boat::bounds_at(p)), Cell(u32::MAX, [i32::MIN; 8], u32::MAX), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 }, Moving));
+    w.entity_mut(e).insert((Bounds(horizon_ecs_proto::rules::boat::bounds_at(p)), Cell(u32::MAX, [i32::MIN; 8], u32::MAX), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false }, Moving));
     (w, e)
 }
 

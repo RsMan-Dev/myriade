@@ -24,7 +24,7 @@ pub(crate) fn fit_summoned(w: &mut World, e: Entity) {
     if !w.contains_resource::<crate::cow::Index>() {
         return;
     }
-    w.entity_mut(e).insert((Bounds(bounds_at(at)), Cell(u32::MAX, [i32::MIN; 8], u32::MAX), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 }, crate::cow::Moving));
+    w.entity_mut(e).insert((Bounds(bounds_at(at)), Cell(u32::MAX, [i32::MIN; 8], u32::MAX), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false }, crate::cow::Moving));
     enter_index(w, e);
     zone::admit(w, &[e]);
     view::mark(w, e);
@@ -37,7 +37,7 @@ impl EcsWorld {
         let wood = index(wood)?;
         Some(self.lent(mw, |w| {
             let e = boat_state::spawn(w, wood, chest, at, yaw);
-            w.entity_mut(e).insert((Bounds(bounds_at(Vec3::new(at[0], at[1], at[2]))), Cell(u32::MAX, [i32::MIN; 8], u32::MAX), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0 }));
+            w.entity_mut(e).insert((Bounds(bounds_at(Vec3::new(at[0], at[1], at[2]))), Cell(u32::MAX, [i32::MIN; 8], u32::MAX), Contact { on_ground: false, horizontal: false, fall_distance: 0.0, stuck: 0, vertical: false }));
             enter_index(w, e);
             zone::admit(w, &[e]);
             view::mark(w, e);

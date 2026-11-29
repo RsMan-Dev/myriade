@@ -1703,12 +1703,11 @@ impl Entities {
             (s.section, s.spectator, s.watching, s.hidden) = (section, e.spectator, e.watching, e.hidden);
             s.by_event = true;
             self.packets.clear();
-            if !added {
-                if e.idle && !moved && !e.needs_sync && !e.periodic {
-                    s.send_leash(e, &mut self.packets);
-                } else {
-                    s.send_changes(e, riding, self.clock, &mut self.packets);
-                }
+            // An added entity takes its first pass here too: its join state is the pass 0 of a due tick (vanilla samples it before the entity ticks).
+            if added || !(e.idle && !moved && !e.needs_sync && !e.periodic) {
+                s.send_changes(e, riding, self.clock, &mut self.packets);
+            } else {
+                s.send_leash(e, &mut self.packets);
             }
             s.added = false;
             let changes = (!self.packets.is_empty()).then(|| Bodies::of(&self.packets));
@@ -1750,6 +1749,9 @@ impl Entities {
                         Bodies::of(&packets)
                     });
                     v.out.extend(bodies.to(v).iter().cloned());
+                    if let Some(changes) = &changes {
+                        v.out.extend(changes.to(v).iter().cloned());
+                    }
                     v.tracker.seen.insert(e.id, Arc::clone(&s.tracked));
                     v.tracker.events.push(TrackEvent { start: true, entity: e.id, tracked: Arc::clone(&s.tracked) });
                 }
@@ -3187,6 +3189,16 @@ mod tests {
         assert!(c.out[0].contains(&moved), "{:?}", c.out[0]);
     }
 
+    /// An entity the game adds with no velocity sends its ADD alone at that pass: its velocity is the one the ADD carries, so no motion.
+    #[test]
+    fn an_added_entity_without_velocity_sends_only_its_add() {
+        let mut level = Entities::default();
+        let mut c = Clients::new();
+        let e = state(1.0);
+        c.tick(&mut level, &[&e]);
+        assert_eq!(c.out[0].len(), 1, "{:?}", c.out[0]);
+    }
+
     /// An entity that joined before the tick's ChunkMap.tick point (a
     /// falling block from a block tick, a naturally spawned mob) has its
     /// first update in the pass that pairs it: tick 0 of its interval,
@@ -3544,3 +3556,4 @@ mod tests {
         );
     }
 }
+

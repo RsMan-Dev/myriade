@@ -1197,7 +1197,7 @@ impl Game<'_> {
     /// (`Hub::note_joined`). Only they are
     /// described (their ids are above the counter the states were taken at),
     /// and nothing when the counter has not moved or no guest is in the level.
-    pub(super) fn lan_note_joined(&mut self) {
+    pub(in crate::game) fn lan_note_joined(&mut self) {
         let Some(host) = self.lan.take() else {
             return;
         };
@@ -1218,17 +1218,25 @@ impl Game<'_> {
     /// Pair late arrivals before a sound flush as well as at the end of the
     /// tick. The counter prevents taking or draining an entity's state twice.
     pub(super) fn lan_pair_joined(&mut self, host: &mut LanHost) {
-        if let Some(next) = host.states_next_entity
-            && host.hub.guests.iter().any(|g| host.hub.here(g))
-        {
+        if !host.hub.guests.iter().any(|g| host.hub.here(g)) {
+            return;
+        }
+        // The ECS entities that joined since the pass (a console command run after the tick) are paired
+        // whether or not the old objects' counter is taken.
+        let dimension = host.hub.config.dimension.clone();
+        let fresh = host.hub.take_fresh_joined(&dimension);
+        let mut states = States::default();
+        if let Some(next) = host.states_next_entity {
             self.lan_assign_ids();
             if self.next_entity != next {
-                let mut states = States::default();
                 self.lan_entities(&mut states, false, next);
                 self.lan_entity_uuids(&mut states);
-                host.hub.note_joined(states.as_slice());
             }
             host.states_next_entity = Some(self.next_entity);
+        }
+        states.extend(fresh);
+        if !states.as_slice().is_empty() {
+            host.hub.note_joined(states.as_slice());
         }
     }
 

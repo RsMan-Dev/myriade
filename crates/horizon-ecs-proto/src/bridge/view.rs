@@ -18,6 +18,8 @@ pub struct EntityView {
     /// `Mob.on_ground` (`Contact.on_ground`), `Mob.horizontal_collision` (`Contact.horizontal`).
     pub on_ground: bool,
     pub horizontal_collision: bool,
+    /// `Contact.vertical`: the move's vertical part was cut (`verticalCollision`).
+    pub vertical_collision: bool,
     /// The species' name, as `TypeName` has it.
     pub kind: &'static str,
     pub uid: u64,
@@ -66,6 +68,7 @@ pub fn view(world: &World, e: Entity) -> Option<EntityView> {
         head: r.get::<Head>().map(|h| (h.yaw, h.pitch)),
         on_ground: r.get::<Contact>().is_some_and(|c| c.on_ground),
         horizontal_collision: r.get::<Contact>().is_some_and(|c| c.horizontal),
+        vertical_collision: r.get::<Contact>().is_some_and(|c| c.vertical),
         kind: r.get::<TypeName>().map_or("", |t| t.0),
         uid: r.get::<Uid>().map_or(0, |u| u.0),
         equipment: r.get::<Equipment>().copied(),
