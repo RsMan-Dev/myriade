@@ -136,6 +136,14 @@ Méthode : `/tick rate 2`, ids de la pierre alignés modulo 4 par des `/summon` 
 | tests engine | exécution | ? | non exécutables (cible myriade-engine cassée) ; seule cargo check est vérifiée |
 | console | nsum et list | V | aucune commande perdue sur les 16 essais de la mesure 140 ; aucun DATA en trop (cochon, mouton, vache) |
 
+## Gel dans la neige poudreuse (mesure 153, a3cd593347, 2 passes par côté)
+
+| cas | V/R | détail |
+|---|---|---|
+| neige posée sur une vache immobile | V | `TicksFrozen` 1 à 10 aux pas 1 à 10 des deux côtés ; vitesse 0,19964286, 0,19821429, 0,19642857 aux pas 1, 5, 10 |
+| sortie de la neige | V | -2 par pas de 30 à 0 (donnée absente au pas 15), vitesse revenue à 0,2 au pas 20 (pas 15 non relevé) |
+| dégâts de gel ×5 | V | blaze -5 et vache -1 aux pas 40 et 80 (`TicksFrozen:140`, `tick step 1`) |
+
 ## Écarts connus non corrigés
 
 - Intervalles d'ambiance (jar) : `Mob` 80, `Animal` 120 (loup, renard), tortue 200, `HappyGhast` 120 et multiplié par 6 quand il est monté (`HappyGhast.getAmbientSoundInterval` octets 12-15) : porté (`species/happy_ghast.rs` `riders_interval`, commit a5afce8199), monté mesuré V à la mesure 85. Les fiches `wolf.rs`, `fox.rs`, `turtle.rs`, `happy_ghast.rs` portent les valeurs du jar, non benchées pour la tortue et le ghast.
