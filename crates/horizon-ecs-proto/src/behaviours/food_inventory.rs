@@ -72,6 +72,17 @@ fn take_food(w: &mut World, e: Entity, items: &Items) -> Option<String> {
     Some(name)
 }
 
+/// `Villager.eatAndDigestFood` (jar): while `foodLevel` is under 12, eat one food item from the inventory (`eatUntilFull`), then digest 12.
+pub fn eat_and_digest(w: &mut World, e: Entity, items: &Items) {
+    while w.get::<Food>(e).map_or(0, |f| f.0) < stock::WANT {
+        let Some(name) = take_food(w, e, items) else { break };
+        let food = w.get::<Food>(e).map_or(0, |f| f.0);
+        w.entity_mut(e).insert(Food(food + food_points(items, &name)));
+        crate::bridge::view::mark(w, e);
+    }
+    stock::digest(w, e);
+}
+
 /// Mange un objet si la réserve est sous 12 (`hungry`), puis rend si le villageois peut se reproduire (il est alors volontaire).
 pub fn make_willing(w: &mut World, e: Entity, items: &Items) -> bool {
     if stock::wants_more(w, e, items) {

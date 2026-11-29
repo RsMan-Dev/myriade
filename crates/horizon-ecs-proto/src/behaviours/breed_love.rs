@@ -3,6 +3,7 @@
 //! L'enfant reprend le lit le plus proche d'un parent (48 blocs, lit libre) ; des cœurs apparaissent (`events.host`).
 use crate::behaviours::bed::{bed_taken, NEAREST_BED};
 use crate::behaviours::food_stock;
+use crate::behaviours::food_inventory;
 use crate::brain::*;
 use bevy_ecs::prelude::*;
 use crate::cow::*;
@@ -98,7 +99,7 @@ pub fn birth(w: &mut World, e: Entity, items: &Items) -> Option<Entity> {
     crate::attr_mod::apply_load(w, baby);
     bed_for_child(w, e, baby);
     for p in [e, m.partner] {
-        food_stock::digest(w, p);
+        food_inventory::eat_and_digest(w, p, items);
         w.entity_mut(p).insert(Resting(now + REST));
     }
     inherit_type(w, baby, e, m.partner);
@@ -215,6 +216,7 @@ pub static MAKE_LOVE: Behaviour = Behaviour {
 mod tests {
     use super::*;
     use crate::behaviours::food_stock::Food;
+    use crate::behaviours::food_inventory::Stock;
     use crate::cow::{spawn_species, Herd, SpeciesTable};
 
     /// `VillagerMakeLove.breed` (jar): two ready villagers give one baby, and on that tick both parents rest 6000 ticks.
@@ -256,5 +258,28 @@ mod tests {
         assert!(breeding_possible(&h.world, a));
         h.world.entity_mut(b).insert(Food(11));
         assert!(!breeding_possible(&h.world, a));
+    }
+
+    /// `VillagerMakeLove.breed` (jar): each parent eats bread while its food is under 12, then digests 12: two farmers with 8 bread
+    /// (32 points) each keep 5 bread and no food is left.
+    #[test]
+    fn two_farmers_with_8_bread_give_a_baby_and_keep_5_bread_each() {
+        if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+            return;
+        }
+        let mut h = Herd::with_slab_awake(60, true, false);
+        let sp = *h.world.resource::<SpeciesTable>().0.iter().find(|s| s.name == "minecraft:villager").unwrap();
+        let a = spawn_species(&mut h.world, &sp, 0.5, 0.5, 1);
+        let b = spawn_species(&mut h.world, &sp, 1.5, 0.5, 2);
+        for e in [a, b] {
+            h.world.entity_mut(e).insert(Stock(vec![("minecraft:bread".to_string(), 8)]));
+        }
+        h.world.entity_mut(a).insert(Mating { partner: b, birth: 0 });
+        let items = food_stock::items(&h.world).clone();
+        assert!(birth(&mut h.world, a, &items).is_some(), "both can breed: one baby");
+        for e in [a, b] {
+            assert_eq!(h.world.get::<Stock>(e).map(|s| s.0.clone()), Some(vec![("minecraft:bread".to_string(), 5)]));
+            assert_eq!(h.world.get::<Food>(e).map(|f| f.0), Some(0));
+        }
     }
 }
