@@ -588,7 +588,7 @@ fn travel(
             let sink = sink_rate(swp.sinks, swp.control == Control::Guardian, d.speed == 0.0 && !has_target);
             v.0 = swim_drag(m, sink);
         } else {
-            let rest = crate::cow::travel_one_with(&level, fp, &mut p, &mut v, &y, &mut c, &mut d, b, gr.filter(|_| !nog).map(|g| g.0), &mut bb, fs, false, &mut fall, false);
+            let rest = crate::cow::travel_one_with(&level, fp, &mut p, &mut v, &y, &mut c, &mut d, b, gr.filter(|_| !nog).map(|g| g.0), &mut bb, fs, false, &mut fall, false, None);
             // At rest out of the water (on the ground, still) and not following a path: inactive until something moves it, as the cow's physics.
             if rest && !following.contains(e) {
                 par.command_scope(e, |mut cmd| {

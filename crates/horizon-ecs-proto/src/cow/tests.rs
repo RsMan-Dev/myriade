@@ -691,3 +691,26 @@ fn a_stone_in_water_needs_its_sync_each_tick_and_a_resting_one_does_not() {
     }
     assert!(dry.world.get::<MotionSync>(e).is_none_or(|m| !m.needs_sync), "a resting stone is not synced");
 }
+
+/// `ItemEntity.tick`: a stone on the ground and nearly still moves only at its tick of 4 (`(tickCount + id) % 4 == 0`), not at each tick.
+#[test]
+fn a_stone_on_the_ground_moves_only_at_its_tick_of_four() {
+    if std::env::var_os("HORIZON_TEST_RESOURCES").is_none() {
+        return;
+    }
+    let stack = myriade_engine_lib::items::ItemStack::new("minecraft:stone", 1);
+    let mut h = Herd::with_slab_awake(1, false, false);
+    h.set_block(0, 68, 0, "minecraft:stone");
+    let e = crate::item::drop_item(&mut h.world, stack, horizon_core::geometry::Vec3::new(0.5, 70.0, 0.5), horizon_core::geometry::Vec3::ZERO, 0);
+    for _ in 0..20 {
+        h.tick();
+    }
+    let mut moves = 0;
+    for _ in 0..8 {
+        h.world.get_mut::<Vel>(e).unwrap().0 = horizon_core::geometry::Vec3::new(0.003, 0.0, 0.0);
+        let before = h.world.get::<Pos>(e).unwrap().0.x;
+        h.tick();
+        moves += usize::from(h.world.get::<Pos>(e).unwrap().0.x != before);
+    }
+    assert_eq!(moves, 2, "2 ticks of 8 are a tick of 4: the stone moves on those only");
+}

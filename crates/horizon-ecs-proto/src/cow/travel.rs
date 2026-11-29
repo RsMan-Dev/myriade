@@ -32,7 +32,7 @@ use crate::rules::climbable;
 /// on the ground for x and z) and the bounce (a downward speed on the ground is halved and turned up). True when it is at rest. An object that
 /// walks (`Drive`) is accelerated as a creature is, before the move.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn travel_object(level: &Level, pos: &mut Pos, vel: &mut Vel, yaw: &Yaw, c: &mut Contact, d: &mut Drive, body: &Body, gravity: Option<f64>, bounds: &mut Bounds, fs: &FluidState, fall_damage: &mut f32) -> bool {
+pub(crate) fn travel_object(level: &Level, pos: &mut Pos, vel: &mut Vel, yaw: &Yaw, c: &mut Contact, d: &mut Drive, body: &Body, gravity: Option<f64>, bounds: &mut Bounds, fs: &FluidState, fall_damage: &mut f32, phase: Option<u64>) -> bool {
     if body.tnt {
         return crate::tnt::travel_tnt(level, pos, vel, c, body, gravity, bounds, fall_damage);
     }
@@ -54,10 +54,9 @@ pub(crate) fn travel_object(level: &Level, pos: &mut Pos, vel: &mut Vel, yaw: &Y
         move_relative(vel, yaw.0, speed, d.xxa, d.yya, d.zza);
     }
     let horizontal = vel.0.x * vel.0.x + vel.0.z * vel.0.z;
-    if c.on_ground && horizontal <= 1.0e-5 && d.zza == 0.0 && d.xxa == 0.0 && vel.0.y <= 0.0 && vel.0.y > -g * 1.01 {
-        // Lying still on the ground: the gravity of this tick is not integrated, nothing moves.
-        vel.0 = Vec3::ZERO;
-        return true;
+    // `ItemEntity.tick`: on the ground and nearly still, the move and the drag wait for its tick of 4 (`(tickCount + id) % 4 == 0`).
+    if c.on_ground && horizontal <= 9.999_999_747_378_752e-6 && phase.is_some_and(|p| p % 4 != 0) {
+        return false;
     }
     do_move(level, pos, vel, c, body, bounds, fall_damage);
     let mut friction = 0.98_f32;
@@ -137,8 +136,8 @@ pub fn block_speed(level: &Level, pos: &Pos, body: &Body, vel: &Vel, input: bool
     f + (1.0 - f) * body.movement_efficiency
 }
 
-pub(crate) fn travel_one(level: &Level, sp: &FluidParams, pos: &mut Pos, vel: &mut Vel, yaw: &Yaw, c: &mut Contact, d: &mut Drive, body: &Body, gravity: Option<f64>, bounds: &mut Bounds, fs: &FluidState, jumping: bool, fall_damage: &mut f32) -> bool {
-    travel_one_with(level, sp, pos, vel, yaw, c, d, body, gravity, bounds, fs, jumping, fall_damage, true)
+pub(crate) fn travel_one(level: &Level, sp: &FluidParams, pos: &mut Pos, vel: &mut Vel, yaw: &Yaw, c: &mut Contact, d: &mut Drive, body: &Body, gravity: Option<f64>, bounds: &mut Bounds, fs: &FluidState, jumping: bool, fall_damage: &mut f32, phase: Option<u64>) -> bool {
+    travel_one_with(level, sp, pos, vel, yaw, c, d, body, gravity, bounds, fs, jumping, fall_damage, true, phase)
 }
 
 /// `travel_one`, with the tiny motions dropped here (`drop_tiny`) or already dropped by the caller's control, before it changed the velocity.
@@ -158,9 +157,10 @@ pub(crate) fn travel_one_with(
     jumping: bool,
     fall_damage: &mut f32,
     drop_tiny: bool,
+    phase: Option<u64>,
 ) -> bool {
     if body.object {
-        return travel_object(level, pos, vel, yaw, c, d, body, gravity, bounds, fs, fall_damage);
+        return travel_object(level, pos, vel, yaw, c, d, body, gravity, bounds, fs, fall_damage, phase);
     }
     let g = gravity.unwrap_or(0.0);
     // `LivingEntity.getEffectiveGravity`: a falling mob with slow falling has its gravity capped at 0.01.
@@ -289,16 +289,19 @@ pub(crate) fn travel_one_with(
 pub(crate) fn travel(
     cfg: Res<Config>,
     level: Res<Level>,
+    clock: Res<crate::cow::wheel::Clock>,
     mut par: crate::cow::OrdCmds,
     plain: ParallelCommands,
     mut q: Query<
-        (Entity, &mut Pos, &mut Vel, Option<&Yaw>, &mut Contact, Option<&mut Drive>, &Body, (Option<&Gravity>, Has<crate::no_gravity::NoGravity>), &mut Bounds, &FluidState, Has<Following>, Option<&crate::goals::Jump>, Option<&FluidParams>, Option<&Immune>, Has<Stilled>),
+        (Entity, &mut Pos, &mut Vel, Option<&Yaw>, &mut Contact, Option<&mut Drive>, &Body, (Option<&Gravity>, Has<crate::no_gravity::NoGravity>), &mut Bounds, &FluidState, Has<Following>, Option<&crate::goals::Jump>, Option<&FluidParams>, Option<&Immune>, (Has<Stilled>, Has<crate::item::Item>, Option<&crate::goals::Uid>, Option<&crate::bridge::ids::NetId>)),
         (With<Moving>, Without<Overlapping>, Without<crate::dragon::flight::NoAi>, Without<crate::mount::Riding>, Without<crate::seat::Seated>, Or<(With<crate::locomotion::WalkMode>, Without<crate::locomotion::Modes>)>),
     >,
 ) {
     let void_y = f64::from(level.mw.0.world.bottom_y() - 64);
-    let one = |e: Entity, mut p: Mut<Pos>, mut v: Mut<Vel>, y: Option<&Yaw>, mut c: Mut<Contact>, d: Option<Mut<Drive>>, b: &Body, (gr, nog): (Option<&Gravity>, bool), mut bb: Mut<Bounds>, fs: &FluidState, following: bool, jump: Option<&crate::goals::Jump>, fp: Option<&FluidParams>, imm: Option<&Immune>, still: bool| {
+    let one = |e: Entity, mut p: Mut<Pos>, mut v: Mut<Vel>, y: Option<&Yaw>, mut c: Mut<Contact>, d: Option<Mut<Drive>>, b: &Body, (gr, nog): (Option<&Gravity>, bool), mut bb: Mut<Bounds>, fs: &FluidState, following: bool, jump: Option<&crate::goals::Jump>, fp: Option<&FluidParams>, imm: Option<&Immune>, (still, item, uid, net): (bool, bool, Option<&crate::goals::Uid>, Option<&crate::bridge::ids::NetId>)| {
         let mut fall = 0.0_f32;
+        // An item's phase: its own tickCount plus its network id (`Entity.getId`), or its uid when it has none.
+        let phase = item.then(|| clock.of(e).wrapping_add(net.map_or_else(|| uid.map_or(0, |u| u.0), |n| u64::from(n.0))));
         let jumping = jump.is_some_and(|j| j.0) && !still;
         // A body without walking (an object) has no yaw and no input.
         let mut none = Drive::default();
@@ -311,7 +314,7 @@ pub(crate) fn travel(
         let was_on_ground = c.on_ground;
         let fell = c.fall_distance;
         let start = v.0;
-        let rest = travel_one(&level, fp.unwrap_or(&FluidParams::DEFAULT), &mut p, &mut v, y.unwrap_or(&Yaw(0.0)), &mut c, dr, b, gr.filter(|_| !nog).map(|g| g.0), &mut bb, fs, jumping, &mut fall);
+        let rest = travel_one(&level, fp.unwrap_or(&FluidParams::DEFAULT), &mut p, &mut v, y.unwrap_or(&Yaw(0.0)), &mut c, dr, b, gr.filter(|_| !nog).map(|g| g.0), &mut bb, fs, jumping, &mut fall, phase);
         // `ItemEntity.tick`: an item needs a sync when a fluid touches its box (`updateFluidInteraction` returns it) or when its velocity moved by
         // more than 0.01 over its tick (a bounce, a ceiling); an orb and a TNT do not.
         let wet = fs.water > 0.0 || fs.lava > 0.0;

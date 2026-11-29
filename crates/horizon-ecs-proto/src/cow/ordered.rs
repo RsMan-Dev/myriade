@@ -120,7 +120,7 @@ pub(crate) fn run_island(
             let mut fall = 0.0_f32;
             let jumping = jump.is_some_and(|j| j.0);
             let (was_in_air, fell) = (!c.on_ground, c.fall_distance);
-            travel_one(level, sp, &mut p, &mut v, y, &mut c, &mut d, body, gr.map(|g| g.0), &mut b, fs, jumping, &mut fall);
+            travel_one(level, sp, &mut p, &mut v, y, &mut c, &mut d, body, gr.map(|g| g.0), &mut b, fs, jumping, &mut fall, None);
             let dmg = if fall > 0.0 && !imm.is_some_and(|i| i.has(IMMUNE_FALL)) { fall } else { 0.0 };
             if dmg > 0.0 || (was_in_air && c.on_ground && fell > 1.0) {
                 out.push(Effect::Fall(e, dmg, fell));

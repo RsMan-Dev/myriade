@@ -445,7 +445,7 @@ pub(crate) fn travel(
             let m = v.0;
             v.0 = drag_velocity(m, drag);
         } else if fs.in_water || fs.in_lava {
-            travel_one(&level, fluid, &mut p, &mut v, y, &mut c, &mut d, b, gr.map(|g| g.0), &mut bb, fs, false, &mut fall);
+            travel_one(&level, fluid, &mut p, &mut v, y, &mut c, &mut d, b, gr.map(|g| g.0), &mut bb, fs, false, &mut fall, None);
         } else {
             drop_tiny(&mut v, fp);
             let friction: f32 = if c.on_ground { 0.6 } else { 1.0 };

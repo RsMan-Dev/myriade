@@ -53,7 +53,7 @@ fn travel(
         }
         let (was_on_ground, was_in_air) = (c.on_ground, !c.on_ground);
         let mut fall = 0.0_f32;
-        let rest = travel_one(&level, fp, &mut p, &mut v, y, &mut c, &mut d, b, gr.filter(|_| !nog).map(|g| g.0), &mut bb, &f, false, &mut fall);
+        let rest = travel_one(&level, fp, &mut p, &mut v, y, &mut c, &mut d, b, gr.filter(|_| !nog).map(|g| g.0), &mut bb, &f, false, &mut fall, None);
         if fs.in_lava {
             c.fall_distance = 0.0;
             fall = 0.0;
