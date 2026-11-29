@@ -497,6 +497,8 @@ fn read_health(w: &mut World, e: Entity, t: &Tag) -> bool {
         Tag::Short(v) => f32::from(*v),
         _ => return false,
     };
+    // `LivingEntity.readAdditionalSaveData` → `setHealth`: the health read is bounded by the maximum.
+    let health = crate::bridge::host_read::max_health(w, e).map_or(health, |m| health.min(m));
     w.entity_mut(e).insert(Health(health));
     true
 }

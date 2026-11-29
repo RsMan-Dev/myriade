@@ -290,4 +290,18 @@ mod tests {
         sync_entries(&w, e, &mut out);
         assert!(out.iter().any(|(i, v)| *i == 16 && *v == SyncValue::Byte(1)));
     }
+
+    /// A summoned bat's `Health` is kept under its maximum (`LivingEntity.readAdditionalSaveData`: `setHealth` bounds it by `getMaxHealth`).
+    #[test]
+    fn a_summoned_bat_health_is_bounded_by_its_maximum() {
+        let mut h = crate::cow::Herd::with_slab_awake(8, true, false);
+        let table = h.world.resource::<crate::cow::SpeciesTable>().0.clone();
+        let sp = *table.iter().find(|s| s.name == "minecraft:bat").unwrap();
+        let e = crate::cow::spawn_species(&mut h.world, &sp, 0.5, 0.5, 37);
+        let mut patch = horizon_core::nbt::Compound::new();
+        patch.insert("Health".into(), horizon_core::nbt::Tag::Float(20.0f32.to_bits()));
+        assert!(crate::nbt::merge(&mut h.world, e, &patch));
+        let max = crate::bridge::host_read::max_health(&h.world, e).expect("a maximum");
+        assert_eq!(h.world.get::<crate::cow::Health>(e).unwrap().0, max, "health read above the maximum");
+    }
 }
