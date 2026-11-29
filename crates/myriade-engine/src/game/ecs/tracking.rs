@@ -13,7 +13,7 @@ fn section(p: [f64; 3]) -> [i32; 3] {
 impl Game<'_> {
     /// The tracker's state of `e`, under its network id (linked on its first follow). None when `e` sleeps: a sleeping entity
     /// stays tracked and sends nothing, and is not removed.
-    fn ecs_state(&mut self, e: Entity, attributes: bool, meta: bool) -> Option<EntityState> {
+    pub(in crate::game) fn ecs_state(&mut self, e: Entity, attributes: bool, meta: bool) -> Option<EntityState> {
         // The sleep test comes before the id is linked: a sleeping entity gets no id and no state. `fill` uses the id only for the state's
         // own `id` field, written once it is linked.
         let mut state = EntityState::default();

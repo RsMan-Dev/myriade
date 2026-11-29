@@ -471,8 +471,16 @@ impl EcsWorld {
                 from = at;
                 (if by.is_some() { Cause::Entity } else { cause_of_damage_type(damage) }, by, by.is_some())
             }
-            HurtSource::Player(id) => (Cause::Entity, Some(Who::Player(id)), true),
-            HurtSource::Entity(id) => (Cause::Entity, self.entity_of(id).map(Who::Entity), true),
+            // The recoil points away from the attacker: its place, read here (the guest's last position, or the attacker's `Pos`).
+            HurtSource::Player(id) => {
+                from = self.world.get_resource::<crate::goals::Online>().and_then(|o| o.get(id)).map(|p| (p.x, p.z));
+                (Cause::Entity, Some(Who::Player(id)), true)
+            }
+            HurtSource::Entity(id) => {
+                let by = self.entity_of(id);
+                from = by.and_then(|a| self.world.get::<crate::cow::Pos>(a)).map(|p| (p.0.x, p.0.z));
+                (Cause::Entity, by.map(Who::Entity), true)
+            }
             HurtSource::Fall => (Cause::Fall, None, false),
             HurtSource::Fire => (Cause::InFire, None, false),
             HurtSource::Explosion => (Cause::Blast, None, false),

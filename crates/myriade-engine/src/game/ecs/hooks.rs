@@ -19,6 +19,6 @@ impl Game<'_> {
         if self.ecs_kind(old).is_none() {
             return 0;
         }
-        self.ecs_link(new)
+        self.ecs_joined(new)
     }
 }

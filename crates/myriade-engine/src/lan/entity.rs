@@ -2349,6 +2349,21 @@ mod tests {
         assert!(moved(&out), "{out:?}");
     }
 
+    /// `SteppedInterpolationTracker`: a living entity standing still on calls every 3 ticks sends its path as stepped, its step of the 3 ticks.
+    #[test]
+    fn a_stepped_entity_standing_still_sends_its_steps() {
+        let mut e = state(0.3);
+        e.stepped = true;
+        let mut s = ServerEntity::new(&e, Some(100), &Riding::default(), 10);
+        let mut sent = String::new();
+        for now in (13..=73).step_by(3) {
+            let mut out = Vec::new();
+            s.send_changes(&e, &Riding::default(), now, &mut out);
+            sent.push_str(&format!("{out:?}"));
+        }
+        assert!(sent.contains("Stepped"), "{sent}");
+    }
+
     /// `Entity.markHurt` (`hurtMarked`) sends the velocity at the end of the tick, after the data: `[Motion, EntityData, Motion]` for a knock
     /// (needsSync) and a hurt on the same tick.
     #[test]

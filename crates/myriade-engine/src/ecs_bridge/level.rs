@@ -391,6 +391,9 @@ impl EcsLevel {
         let Some(w) = self.world() else { return false };
         let Some(v) = view(w, e) else { return false };
         state::fill(&v, id, w, out);
+        // `LivingEntity.createInterpolationHandler`: a mob's moves are stepped paths; the other entities (items, vehicles, projectiles) are linear.
+        // An item or an orb also holds `Health` (`ItemEntity.health`): its `Body.object` sets it apart.
+        out.stepped = w.get::<horizon_ecs_proto::cow::Health>(e).is_some() && !w.get::<horizon_ecs_proto::cow::Body>(e).is_some_and(|b| b.object);
         if let Some(m) = w.get::<horizon_ecs_proto::cow::MotionSync>(e) {
             out.needs_sync = m.needs_sync;
             out.sync_velocity = m.sync_velocity;

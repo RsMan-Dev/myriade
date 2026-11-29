@@ -12,7 +12,7 @@ impl Game<'_> {
     /// Spawns `kind` at `at` in the ECS level and links its network id; None when the level is inert or refuses the kind.
     pub(in crate::game) fn ecs_spawn(&mut self, kind: &str, at: [f64; 3], nbt: Option<&Compound>) -> Option<u32> {
         let e = self.ecs_with(|ecs, mw| ecs.spawn(mw, kind, at, nbt))?;
-        Some(self.ecs_link(e))
+        Some(self.ecs_joined(e))
     }
     /// `spawn_mob` on the ECS: the mob is created by P (its own finalize), kept when `persistent`, and turned to `yaw` when one is given.
     /// The site's reason (`EntitySpawnReason`) goes to P with the spawn, and P finalizes the mob for it. `Plain` (the old host's block or item
@@ -51,7 +51,7 @@ impl Game<'_> {
             SpawnSite::Plain => self.ecs_spawn_sheet(kind, at, None, SpawnReason::MobSummoned, Some((special, group)), &sheet)?,
             SpawnSite::Raw => {
                 let e = self.ecs_with(|ecs, mw| ecs.spawn_for(mw, kind, at, None, SpawnReason::Triggered))?;
-                (self.ecs_link(e), None)
+                (self.ecs_joined(e), None)
             }
         };
         if let Some(e) = self.ecs.entity_of(id) {
@@ -84,19 +84,19 @@ impl Game<'_> {
             ecs.announce_prepared(mw, e, reason);
             Some((e, next))
         })?;
-        Some((self.ecs_link(e), next))
+        Some((self.ecs_joined(e), next))
     }
     /// `PatrolSpawner.spawnPatrolMember` on the ECS: a pillager of the patrol, a leader with its target from the origin and its banner.
     pub(in crate::game) fn ecs_spawn_patrol_member(&mut self, kind: &str, at: [f64; 3], leader: bool, reason: Reason) -> Option<u32> {
         let special = super::super::creatures::local_difficulty_in(&self.world, at).special();
         let why = ecs_reason(reason);
         let e = self.ecs_with(|ecs, mw| ecs.spawn_patrol_member(mw, kind, at, leader, why, special))?;
-        Some(self.ecs_link(e))
+        Some(self.ecs_joined(e))
     }
     /// Loads an entity from its saved data into the ECS level and links its network id.
     pub(in crate::game) fn ecs_load(&mut self, c: &Compound) -> Option<u32> {
         let e = self.ecs_with(|ecs, mw| ecs.load_entity(mw, c))?;
-        let id = self.ecs_link(e);
+        let id = self.ecs_joined(e);
         self.restore_portal_cooldown_of(id, c.get(&JavaString::from("PortalCooldown")));
         Some(id)
     }
@@ -121,7 +121,7 @@ impl Game<'_> {
         let old = olds.next();
         let e = if parent_made { made.next().flatten() } else { None };
         if let Some(e) = e {
-            let id = self.ecs_link(e);
+            let id = self.ecs_joined(e);
             self.restore_portal_cooldown_of(id, c.get(&JavaString::from("PortalCooldown")));
             if let Some(old) = old {
                 out.push((old, id));
@@ -153,6 +153,18 @@ impl Game<'_> {
         self.ecs_load(&c).expect("the ECS level loads the entity")
     }
     /// The network id of `e`, linked from the game's counter when it has none.
+    /// `ChunkMap.addEntity`: a new entity is paired from its state as it joins, before its first tick.
+    pub(in crate::game) fn ecs_joined(&mut self, e: Entity) -> u32 {
+        let id = self.ecs_link(e);
+        if self.lan.is_some()
+            && let Some(s) = self.ecs_state(e, true, true)
+            && let Some(host) = self.lan.as_mut()
+        {
+            host.hub.note_fresh_joined(&[s]);
+        }
+        id
+    }
+
     pub(in crate::game) fn ecs_link(&mut self, e: Entity) -> u32 {
         let next = &mut self.next_entity;
         self.ecs.id_for(e, &mut || {
